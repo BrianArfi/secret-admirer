@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "secret-admirer",
+  "main": "worker/build/worker/shim.mjs",
+  "compatibility_date": "2026-12-03",
+  "build": { "command": "cd worker && worker-build --release" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "secret-admirer",
+      "database_id": "d4426ad1-3fc3-4b89-80bd-ca43421ebd71",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "observability": { "enabled": true }
+}

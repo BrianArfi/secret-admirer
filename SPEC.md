@@ -1,0 +1,101 @@
+# Secret Admirer: build spec
+
+A halal way to tell someone you already know that you would like to marry them. Names are revealed only when it is mutual. If it is not mutual, nobody ever knows.
+
+Built for the BuildGood Ramadan Global Buildathon (7 to 13 December 2026), Moonshot track. The Ramadan moment: iftar gatherings (bukber) bring old classmates, colleagues and masjid friends back together; many meet again someone they have hoped for, with no halal, dignified way to say "I am serious" without fear of rejection or crossing boundaries. Eid brings "when are you getting married?", and Syawal is wedding season.
+
+## Architecture
+
+- Frontend: React + Vite + TypeScript in `src/`, built to `dist/`.
+- Backend: one Cloudflare Worker written in **Rust** (workers-rs) in `worker/`. It only handles `/api/*`; everything else is served from static assets (`dist/`) with SPA fallback.
+- Database: Cloudflare D1, binding `DB`. Migrations in `migrations/` (`wrangler d1 migrations`).
+- Phone verification: WhatsApp reverse OTP. The user sends a code `SA-XXXXXX` from their own WhatsApp to the public number 628971435924. An existing courier service reads the inbox and POSTs to `/api/internal/wa-inbound`. **The sender's number becomes the user's identity** (the user never types their own phone, so it cannot be spoofed).
+- The app NEVER sends WhatsApp messages to people who did not message first. Invites are links the user shares themselves, ideally through a trusted intermediary (perantara).
+
+## Data model (D1 / SQLite)
+
+```sql
+users(id TEXT PRIMARY KEY, phone TEXT UNIQUE NOT NULL, name TEXT, gender TEXT CHECK (gender IN ('ikhwan','akhwat')), is_demo INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)
+sessions(token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)
+verifications(pending_id TEXT PRIMARY KEY, code TEXT UNIQUE NOT NULL, status TEXT NOT NULL CHECK (status IN ('pending','verified','consumed')), user_id TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL)
+niat(id TEXT PRIMARY KEY, from_user TEXT NOT NULL, to_phone TEXT NOT NULL, label TEXT, status TEXT NOT NULL CHECK (status IN ('active','matched')), invite_token TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, UNIQUE(from_user, to_phone))
+matches(id TEXT PRIMARY KEY, user_a TEXT NOT NULL, user_b TEXT NOT NULL, created_at TEXT NOT NULL)
+blocks(user_id TEXT NOT NULL, blocked_phone TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(user_id, blocked_phone))
+```
+
+Times are ISO 8601 UTC strings. IDs and tokens are random (at least 128 bits, URL-safe). Session tokens are stored only as SHA-256 hashes.
+
+## Phone normalization
+
+Digits only. Leading `0` becomes `62`. A leading `8` (Indonesian mobile without prefix) becomes `628`. Strip `+`. WhatsApp JIDs like `6281234567890@s.whatsapp.net` or `...:12@s.whatsapp.net` reduce to the digits before `:`/`@`. Valid length after normalization: 8 to 15 digits, else 400 `invalid_phone`.
+
+## Rules
+
+1. A user can hold at most **3 active** niat (status `active`). Matched ones do not count.
+2. Adding a niat to your own phone is rejected (`self`).
+3. Mutual detection on insert: when A adds B's phone, look for an `active` niat from the user whose phone is B's, pointing to A's phone. If found AND both users have a gender set AND genders differ AND neither has blocked the other's phone: create a `matches` row, set both niat to `matched`, return `matched: true`.
+4. If genders are missing or equal, or a block exists: store the niat silently, no match, no error that leaks anything.
+5. Nothing in any response ever tells a user that someone saved their number, unless it is a mutual match. No counts, no hints.
+6. Withdrawing (DELETE) an active niat removes it. Matched niat cannot be deleted.
+7. Blocking a phone: future matches with that phone never happen. It does not reveal anything.
+8. The profile (name, gender) must be set before adding a niat (400 `profile_required`).
+
+## API
+
+All JSON. Authenticated routes use `Authorization: Bearer <token>`; missing/invalid gives 401 `unauthorized`. Errors: `{ "error": "<code>" }`.
+
+| Method | Path | Auth | Body | Response |
+|---|---|---|---|---|
+| POST | `/api/auth/start` | no | none | `{ pendingId, code: "SA-XXXXXX", waNumber: "628971435924", waLink: "https://wa.me/628971435924?text=SA-XXXXXX", expiresAt }` (code: 6 chars from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, expires in 15 min) |
+| GET | `/api/auth/status?pendingId=` | no | | `{ status: "pending" }`, or once verified `{ status: "verified", token, needsProfile }` (issues a new 30-day session, then marks the verification `consumed`; a second poll returns `{ status: "consumed" }`), or `{ status: "expired" }` |
+| POST | `/api/internal/wa-inbound` | header `x-internal-secret` = env secret `WA_INTERNAL_SECRET` (constant-time compare; 401 otherwise) | `{ senderWa, text }` | `{ result, reply }`. `result` is `verified`, `unknown_code`, `expired` or `already_used`. `reply` is the WhatsApp reply text in Indonesian (see Replies). On `verified`: find or create the user by sender phone, link it to the verification. |
+| POST | `/api/demo/start` | no | none | Creates a fresh pair of demo users (`is_demo = 1`): `{ personas: [{ token, name: "Ahmad", gender: "ikhwan", phone }, { token, name: "Aisyah", gender: "akhwat", phone }] }`. Demo phones: `6200` + 9 random digits (not a real range). Rate limit: 20 per IP per hour (429 `rate_limited`). |
+| GET | `/api/me` | yes | | `{ user: { id, phone, name, gender, isDemo }, niat: [{ id, toPhone, label, status, inviteToken, createdAt }], matches: [{ id, otherName, otherPhone, createdAt }], limits: { maxActive: 3, active } }` |
+| PUT | `/api/me` | yes | `{ name, gender }` | updated `user`. name 1 to 40 chars trimmed; gender `ikhwan`/`akhwat`. |
+| POST | `/api/niat` | yes | `{ phone, label? }` (label max 40 chars, private note for the owner) | `{ niat, matched: false }` or `{ niat, matched: true, match: { id, otherName, otherPhone, createdAt } }`. Errors: `invalid_phone`, `self`, `limit_reached`, `duplicate`, `profile_required`. |
+| DELETE | `/api/niat/:id` | yes | | `{ ok: true }`; 404 if not yours; 409 `matched` if matched. |
+| POST | `/api/block` | yes | `{ phone }` | `{ ok: true }` |
+| GET | `/api/invite/:token` | no | | `{ valid: true }` or `{ valid: false }`. Reveals nothing about the sender. |
+| POST | `/api/auth/logout` | yes | | `{ ok: true }` (deletes the session) |
+
+## Replies (WhatsApp, Indonesian, returned in `reply`)
+
+- verified: `Alhamdulillah, nomor kamu sudah terverifikasi di Secret Admirer. Balik lagi ke aplikasi untuk lanjut, ya.`
+- unknown_code: `Kodenya tidak cocok. Salin kode terbaru dari aplikasi Secret Admirer (format SA-XXXXXX), lalu kirim lagi.`
+- expired: `Kode ini sudah kedaluwarsa. Minta kode baru di aplikasi Secret Admirer, lalu kirim lagi.`
+- already_used: `Kode ini sudah dipakai. Kalau kamu belum masuk, minta kode baru di aplikasi Secret Admirer.`
+
+(Copy is a draft; it will pass the Indonesian voice gate before launch. Keep the strings in one place in the Rust code.)
+
+## Config
+
+`wrangler.jsonc` at repo root (owned by the frontend side; the worker side must work with it):
+
+```jsonc
+{
+  "name": "secret-admirer",
+  "main": "worker/build/worker/shim.mjs",
+  "compatibility_date": "2026-12-03",
+  "build": { "command": "cd worker && worker-build --release" },
+  "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "secret-admirer", "database_id": "<filled after wrangler d1 create>", "migrations_dir": "migrations" }],
+  "observability": { "enabled": true }
+}
+```
+
+Secret: `WA_INTERNAL_SECRET` (set with `wrangler secret put`, and `.dev.vars` locally, never committed).
+
+## Backend notes
+
+Decisions the spec left open (implemented in `worker/`):
+
+- Extra table `rate_limits(key, window, count)` (in `migrations/0001_init.sql`) backs the demo limit: key is a hash of `CF-Connecting-IP`, window is the UTC hour. The 21st call in an hour gets 429 `rate_limited`.
+- Extra status codes and error codes: `limit_reached` and `profile_required`, `invalid_phone`, `self`, `invalid_name`, `invalid_gender`, `invalid_label`, `invalid_body` are 400; `duplicate` is 409; unknown route 404 `not_found`; wrong method 405 `method_not_allowed`.
+- Validation order for `POST /api/niat`: `profile_required`, `invalid_phone`, `invalid_label`, `self`, `duplicate`, `limit_reached`. The limit check and insert are one atomic SQL statement.
+- Phone normalization also strips a leading `00` (international prefix) before applying the `0` and `8` rules.
+- `wa-inbound` finds the code anywhere in `text` (case-insensitive, `SA-` plus 6 alphabet chars). No code in the text gives `unknown_code`. An invalid `senderWa` gives 400 `invalid_phone`. An empty or unset `WA_INTERNAL_SECRET` never authenticates.
+- `auth/status` for an unknown `pendingId` returns `{ status: "expired" }`. A `verified` verification can still be claimed after its 15 minutes (the sender already proved the number); the claim is atomic, so only one poll gets the token.
+- `GET /api/invite/:token` is `valid: true` only while the niat is `active` (a matched or withdrawn niat gives `false`).
+- Blocking does not withdraw existing niat; it only prevents future matches.
+- IDs are 128-bit hex, session tokens 256-bit hex, from Web Crypto `getRandomValues`. Session tokens are stored as SHA-256 hex.
+- `GET /api/me` returns `niat` ordered by creation time, including `matched` ones.
