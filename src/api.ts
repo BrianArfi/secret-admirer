@@ -1,18 +1,53 @@
-// Thin client for the Worker API (see SPEC.md). The session token lives in localStorage.
+// Thin client for the Worker API (see SPEC.md, v2). The session token lives in localStorage.
 
 export type Gender = 'ikhwan' | 'akhwat'
-export type User = { id: string; phone: string; name: string | null; gender: Gender | null; isDemo: boolean }
-export type Niat = {
+export type StaffRole = 'moderator' | 'pembimbing'
+export type RoomRole = Gender | StaffRole
+export type User = {
   id: string
-  toPhone: string
-  label: string | null
-  status: 'active' | 'matched'
-  inviteToken: string
+  phone: string
+  name: string | null
+  gender: Gender | null
+  isDemo: boolean
+  staffRole: StaffRole | null
+}
+export type Niat = { id: string; toPhone: string; label: string | null; inviteToken: string; createdAt: string }
+export type RoomSummary = {
+  id: string
+  status: 'waiting' | 'open' | 'closed'
+  myRole: RoomRole
+  rulesAccepted: boolean
+  lastMessageAt: string | null
+}
+export type Me = { user: User; niat: Niat[]; rooms: RoomSummary[]; limits: { maxActive: number; active: number } }
+export type Persona = { token: string; name: string; gender: Gender | null; phone: string; staffRole?: StaffRole | null }
+export type Participant = { role: RoomRole; label: string; name?: string; phone?: string }
+export type Message = {
+  id: string
+  role: RoomRole
+  label: string
+  kind: 'chat' | 'warning' | 'system'
+  body: string
+  hidden?: boolean
+  mine: boolean
   createdAt: string
 }
-export type Match = { id: string; otherName: string; otherPhone: string; createdAt: string }
-export type Me = { user: User; niat: Niat[]; matches: Match[]; limits: { maxActive: number; active: number } }
-export type Persona = { token: string; name: string; gender: Gender; phone: string }
+export type RoomDetail = {
+  room: { id: string; status: 'waiting' | 'open' | 'closed'; closedReason: string | null }
+  me: { role: RoomRole | null; rulesAccepted: boolean }
+  participants: Participant[]
+  messages: Message[]
+}
+export type StaffRoom = {
+  id: string
+  status: 'waiting' | 'open' | 'closed'
+  createdAt: string
+  openedAt: string | null
+  members: { role: Gender; name: string | null; phone: string }[]
+  staff: { role: StaffRole; name: string | null }[]
+  messageCount: number
+  lastMessageAt: string | null
+}
 
 const TOKEN_KEY = 'sa:token'
 const DEMO_KEY = 'sa:demo'
@@ -60,6 +95,8 @@ async function call<T>(method: string, path: string, body?: unknown, auth = true
   return data as T
 }
 
+const enc = encodeURIComponent
+
 export const api = {
   startAuth: () =>
     call<{ pendingId: string; code: string; waNumber: string; waLink: string; expiresAt: string }>(
@@ -71,17 +108,27 @@ export const api = {
   authStatus: (pendingId: string) =>
     call<{ status: 'pending' | 'verified' | 'consumed' | 'expired'; token?: string; needsProfile?: boolean }>(
       'GET',
-      `/api/auth/status?pendingId=${encodeURIComponent(pendingId)}`,
+      `/api/auth/status?pendingId=${enc(pendingId)}`,
       undefined,
       false,
     ),
   startDemo: () => call<{ personas: Persona[] }>('POST', '/api/demo/start', undefined, false),
   me: () => call<Me>('GET', '/api/me'),
   saveProfile: (name: string, gender: Gender) => call<User>('PUT', '/api/me', { name, gender }),
-  addNiat: (phone: string, label: string) =>
-    call<{ niat: Niat; matched: boolean; match?: Match }>('POST', '/api/niat', { phone, label: label || undefined }),
-  removeNiat: (id: string) => call<{ ok: true }>('DELETE', `/api/niat/${encodeURIComponent(id)}`),
+  addNiat: (phone: string, label: string) => call<{ niat: Niat }>('POST', '/api/niat', { phone, label: label || undefined }),
+  removeNiat: (id: string) => call<{ ok: true }>('DELETE', `/api/niat/${enc(id)}`),
   block: (phone: string) => call<{ ok: true }>('POST', '/api/block', { phone }),
-  invite: (token: string) => call<{ valid: boolean }>('GET', `/api/invite/${encodeURIComponent(token)}`, undefined, false),
+  invite: (token: string) => call<{ valid: boolean }>('GET', `/api/invite/${enc(token)}`, undefined, false),
   logout: () => call<{ ok: true }>('POST', '/api/auth/logout'),
+
+  room: (id: string) => call<RoomDetail>('GET', `/api/rooms/${enc(id)}`),
+  acceptRules: (id: string) => call<{ ok: true }>('POST', `/api/rooms/${enc(id)}/accept`),
+  post: (id: string, body: string) => call<Message>('POST', `/api/rooms/${enc(id)}/messages`, { body }),
+
+  staffRooms: () => call<StaffRoom[] | { rooms: StaffRoom[] }>('GET', '/api/staff/rooms'),
+  join: (id: string, role: StaffRole) => call<{ ok: true }>('POST', `/api/staff/rooms/${enc(id)}/join`, { role }),
+  warn: (id: string, body: string) => call<Message>('POST', `/api/staff/rooms/${enc(id)}/warn`, { body }),
+  hide: (messageId: string) => call<{ ok: true }>('POST', `/api/staff/messages/${enc(messageId)}/hide`),
+  close: (id: string, reason: string) =>
+    call<{ ok: true }>('POST', `/api/staff/rooms/${enc(id)}/close`, { reason: reason || undefined }),
 }

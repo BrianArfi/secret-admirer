@@ -566,6 +566,311 @@ input:focus {
   outline-offset: 3px;
 }
 
+/* ---- v2: rooms, console, demo switcher ---- */
+.persona-switch {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip.is-on {
+  background: var(--gold);
+  color: var(--gold-ink);
+  border-color: transparent;
+}
+
+.rooms {
+  margin-bottom: 26px;
+  display: grid;
+  gap: 10px;
+}
+
+.room-card {
+  display: grid;
+  gap: 2px;
+  border-color: rgba(232, 194, 106, 0.6);
+  background: linear-gradient(180deg, rgba(232, 194, 106, 0.12), transparent), var(--raised);
+  transition: transform var(--dur-press) var(--ease-out);
+  animation: reveal 420ms var(--ease-out); /* motion-ok: a room appearing is rare, the one moment allowed some delight */
+}
+
+.room-card:active {
+  transform: scale(0.98);
+}
+
+.room-card.is-closed {
+  border-color: var(--line);
+  background: var(--raised);
+  animation: none;
+}
+
+.room-card-title {
+  font-weight: 700;
+}
+
+.ok-note {
+  margin: 0;
+  color: var(--gold);
+  font-size: 0.9rem;
+}
+
+.demo-tip ol {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}
+
+.demo-tip .section-title {
+  margin: 0 0 8px;
+}
+
+.staff-room {
+  display: grid;
+  gap: 8px;
+}
+
+.staff-room-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.badge {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.badge.status-waiting {
+  color: var(--gold-ink);
+  background: var(--gold);
+  border-color: transparent;
+}
+
+.badge.status-open {
+  color: var(--text);
+  border-color: rgba(232, 194, 106, 0.6);
+}
+
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.participants p {
+  margin: 0 0 4px;
+}
+
+.participants p:last-child {
+  margin: 0;
+}
+
+.banner {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(240, 143, 134, 0.12);
+  border: 1px solid rgba(240, 143, 134, 0.4);
+}
+
+.rules ol {
+  margin: 0 0 16px;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+}
+
+.room h1 {
+  margin-bottom: 6px;
+}
+
+.room > .muted {
+  margin: 0 0 14px;
+}
+
+.room .card {
+  margin-bottom: 14px;
+}
+
+.topics {
+  margin: 4px 0 12px;
+}
+
+.topics summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-weight: 600;
+  font-size: 0.9rem;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+.topics ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.messages {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.msg {
+  display: grid;
+  gap: 4px;
+  max-width: 86%;
+  justify-self: start;
+  padding: 10px 14px;
+  border-radius: 16px 16px 16px 6px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+
+.msg.mine {
+  justify-self: end;
+  border-radius: 16px 16px 6px 16px;
+  background: var(--raised-2);
+}
+
+.msg.staff {
+  border-color: rgba(232, 194, 106, 0.55);
+}
+
+.msg.warning {
+  border-color: rgba(240, 143, 134, 0.7);
+  background: rgba(240, 143, 134, 0.08);
+}
+
+.msg-meta {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--gold);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.msg.mine .msg-meta {
+  color: var(--muted);
+}
+
+.msg-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.msg-body.is-hidden {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.tag {
+  font-size: 0.7rem;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #2a0c09;
+}
+
+.msg-system {
+  justify-self: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+  margin: 0;
+}
+
+.composer {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px 10px;
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0 max(6px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, transparent, var(--bg) 18px);
+}
+
+textarea {
+  width: 100%;
+  font: inherit;
+  font-size: 16px; /* iOS zooms below 16px */
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  resize: vertical;
+  transition: border-color var(--dur-ui) var(--ease-hover);
+}
+
+textarea:focus {
+  outline: none;
+  border-color: var(--gold);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--danger);
+}
+
+.composer textarea {
+  min-height: 48px;
+  max-height: 160px;
+}
+
+.composer .btn {
+  width: auto;
+  min-width: 88px;
+  min-height: 48px;
+}
+
+.composer .check,
+.composer .error {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.btn-danger {
+  background: var(--danger);
+  color: #2a0c09;
+}
+
+.close-room {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.link-btn.tiny {
+  font-size: 0.78rem;
+  min-height: 28px;
+  padding: 2px 0;
+  justify-self: start;
+  color: var(--muted);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

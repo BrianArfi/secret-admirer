@@ -1,6 +1,6 @@
 # Secret Admirer
 
-A halal way to tell someone you already know that you would like to marry them. Names are revealed only when it is mutual. If it is not, nobody ever knows.
+A halal way to tell someone you already know that you would like to marry them. If it is mutual, the two of you meet in a taaruf room guided by a moderator and a mentor. If it is not, nobody ever knows.
 
 Live: https://secret-admirer.brianarfi.workers.dev
 
@@ -12,23 +12,28 @@ Ramadan brings people back together. Iftar gatherings (bukber) reunite old class
 
 1. **Verify your WhatsApp.** You send a one-time code from your own WhatsApp. The number that sends it becomes your account, so nobody can pretend to be someone else.
 2. **Save up to 3 numbers, secretly.** People you already know and hope to marry. Nobody is told.
-3. **Mutual? You both find out.** If they also saved your number, you both see each other's name, with a halal way forward: pray istikhara, tell your wali (a message is prepared for you), and continue the taaruf with a mediator on Taaruf Lalu Nikah.
+3. **Mutual? A taaruf room opens.** The app never says which of your saved names it was: knowing who tends to lead to private chatting outside, which is exactly the khalwat this is meant to avoid. Instead a room is prepared inside the app. Inside it you appear only as "Ikhwan" and "Akhwat". Nothing can be written until a moderator or mentor has joined, and both of you first agree on the adab: taaruf towards marriage, no contact outside the room, no flirting, the guides read everything and may warn or close the room.
 
 If it is not mutual, nothing happens. No counts, no hints, no "someone likes you" notifications.
 
 **Anonymous invites.** You can share a link that says only "someone has a good intention towards you". It never says who. To stay anonymous, pass it on through someone you both trust, the way taaruf has always worked.
 
+## Why this is different from a matchmaking app
+
+Matchmaking apps (including our own Taaruf Lalu Nikah) introduce strangers through profiles. Secret Admirer is for two people who already know each other. The hard part is not finding someone; it is saying it safely. So the design is about what is NOT revealed, and about putting a guide in the room from the first message.
+
 ## Safety by design
 
 - Identity is the WhatsApp number that sent the code, so you cannot claim someone else's number to find out who saved it.
-- A match needs both people, opposite genders, and neither blocking the other.
-- At most 3 active names per person: this is for serious intentions, not browsing.
-- The app never messages anyone first. Invites are shared by people, not sent by the app.
-- No chat inside the app. After a match the next step is the wali and a mediator.
+- Nothing in the app reveals which saved number matched: the list, the counter, removing a name and the invite link all behave the same before and after a match. A room only appears once a guide has joined it.
+- In the room the two people are anonymous to each other's account ("Ikhwan", "Akhwat"); only the guides see names and numbers.
+- Guides can warn, hide a message, or close the room.
+- A match needs opposite genders and neither person blocking the other. At most 3 active names per person.
+- The app never messages anyone first.
 
 ## Try it (judges)
 
-Open the app and tap **Try the demo**. It creates two fresh test accounts (Ahmad and Aisyah). Save Aisyah's number as Ahmad, switch to Aisyah with the button at the top, save Ahmad's number, and watch the mutual reveal.
+Open the app and tap **Try the demo**. It creates three fresh test accounts: Ahmad, Aisyah and a Moderator, with a switcher at the top and a guide on screen. Save Aisyah's number as Ahmad, switch to Aisyah and save Ahmad's number (notice that nothing reveals the match), then switch to Moderator, open the room from the guide console, and switch back to Ahmad or Aisyah to agree on the adab and talk.
 
 ## Built with
 

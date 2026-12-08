@@ -65,11 +65,14 @@ struct UserRow {
     name: Option<String>,
     gender: Option<String>,
     is_demo: i64,
+    staff_role: Option<String>,
+    demo_group: Option<String>,
 }
 
 impl UserRow {
     fn to_json(&self) -> Value {
-        json!({ "id": self.id, "phone": self.phone, "name": self.name, "gender": self.gender, "isDemo": self.is_demo != 0 })
+        json!({ "id": self.id, "phone": self.phone, "name": self.name, "gender": self.gender,
+                "isDemo": self.is_demo != 0, "staffRole": self.staff_role })
     }
 }
 
@@ -78,6 +81,7 @@ struct NiatRow {
     id: String,
     to_phone: String,
     label: Option<String>,
+    #[allow(dead_code)]
     status: String,
     invite_token: String,
     created_at: String,
@@ -85,12 +89,12 @@ struct NiatRow {
 
 impl NiatRow {
     fn to_json(&self) -> Value {
-        json!({ "id": self.id, "toPhone": self.to_phone, "label": self.label, "status": self.status,
+        json!({ "id": self.id, "toPhone": self.to_phone, "label": self.label,
                 "inviteToken": self.invite_token, "createdAt": self.created_at })
     }
 }
 
-const USER_COLS: &str = "id, phone, name, gender, is_demo";
+const USER_COLS: &str = "id, phone, name, gender, is_demo, staff_role, demo_group";
 const NIAT_COLS: &str = "id, to_phone, label, status, invite_token, created_at";
 
 pub async fn handle(mut req: Request, env: Env) -> Response {
@@ -147,15 +151,50 @@ async fn route(req: &mut Request, env: &Env) -> Api {
         (["api", "invite", token], Method::Get) => {
             let row: Option<Value> = first(
                 &db,
-                "SELECT 1 AS ok FROM niat WHERE invite_token = ? AND status = 'active'",
+                "SELECT 1 AS ok FROM niat WHERE invite_token = ? AND status != 'withdrawn'",
                 &[s(token)],
             )
             .await?;
             json_resp(200, json!({ "valid": row.is_some() }))
         }
+        (["api", "rooms", id], Method::Get) => {
+            let u = auth(&db, req).await?;
+            room_get(&db, &u, id).await
+        }
+        (["api", "rooms", id, "accept"], Method::Post) => {
+            let u = auth(&db, req).await?;
+            room_accept(&db, &u, id).await
+        }
+        (["api", "rooms", id, "messages"], Method::Post) => {
+            let u = auth(&db, req).await?;
+            room_post(req, &db, &u, id).await
+        }
+        (["api", "staff", "rooms"], Method::Get) => {
+            let u = auth(&db, req).await?;
+            staff_rooms(&db, &u).await
+        }
+        (["api", "staff", "rooms", id, "join"], Method::Post) => {
+            let u = auth(&db, req).await?;
+            staff_join(req, &db, &u, id).await
+        }
+        (["api", "staff", "rooms", id, "warn"], Method::Post) => {
+            let u = auth(&db, req).await?;
+            staff_warn(req, &db, &u, id).await
+        }
+        (["api", "staff", "rooms", id, "close"], Method::Post) => {
+            let u = auth(&db, req).await?;
+            staff_close(req, &db, &u, id).await
+        }
+        (["api", "staff", "messages", id, "hide"], Method::Post) => {
+            let u = auth(&db, req).await?;
+            staff_hide(&db, &u, id).await
+        }
         (["api", "auth", "start"] | ["api", "auth", "status"] | ["api", "auth", "logout"]
         | ["api", "internal", "wa-inbound"] | ["api", "demo", "start"] | ["api", "me"]
-        | ["api", "niat"] | ["api", "niat", _] | ["api", "block"] | ["api", "invite", _], _) => {
+        | ["api", "niat"] | ["api", "niat", _] | ["api", "block"] | ["api", "invite", _]
+        | ["api", "rooms", _] | ["api", "rooms", _, "accept"] | ["api", "rooms", _, "messages"]
+        | ["api", "staff", "rooms"] | ["api", "staff", "rooms", _, "join" | "warn" | "close"]
+        | ["api", "staff", "messages", _, "hide"], _) => {
             Err(err(405, "method_not_allowed"))
         }
         _ => Err(err(404, "not_found")),
@@ -176,7 +215,7 @@ async fn auth(db: &D1Database, req: &Request) -> std::result::Result<UserRow, Ap
     let token = bearer(req).ok_or(err(401, "unauthorized"))?;
     let row: Option<UserRow> = first(
         db,
-        "SELECT u.id, u.phone, u.name, u.gender, u.is_demo FROM sessions s JOIN users u ON u.id = s.user_id \
+        "SELECT u.id, u.phone, u.name, u.gender, u.is_demo, u.staff_role, u.demo_group FROM sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.token_hash = ? AND s.expires_at > ?",
         &[s(&sha256_hex(&token)), s(&now_iso())],
     )
@@ -381,20 +420,27 @@ async fn demo_start(req: &Request, db: &D1Database) -> Api {
         return Err(err(429, "rate_limited"));
     }
 
+    let group = random_hex(8);
     let mut personas = Vec::new();
-    for (name, gender) in [("Ahmad", "ikhwan"), ("Aisyah", "akhwat")] {
+    for (name, gender, staff) in [
+        ("Ahmad", Some("ikhwan"), None),
+        ("Aisyah", Some("akhwat"), None),
+        ("Moderator Demo", None, Some("moderator")),
+    ] {
         let mut digits = [0u8; 9];
         random_bytes(&mut digits);
         let phone = format!("6200{}", digits.iter().map(|d| (d % 10).to_string()).collect::<String>());
         let id = random_hex(16);
         run(
             db,
-            "INSERT INTO users (id, phone, name, gender, is_demo, created_at) VALUES (?, ?, ?, ?, 1, ?)",
-            &[s(&id), s(&phone), s(name), s(gender), s(&now)],
+            "INSERT INTO users (id, phone, name, gender, is_demo, created_at, staff_role, demo_group) \
+             VALUES (?, ?, ?, ?, 1, ?, ?, ?)",
+            &[s(&id), s(&phone), s(name), gender.map(s).unwrap_or(JsValue::NULL),
+              s(&now), staff.map(s).unwrap_or(JsValue::NULL), s(&group)],
         )
         .await?;
         let token = new_session(db, &id).await?;
-        personas.push(json!({ "token": token, "name": name, "gender": gender, "phone": phone }));
+        personas.push(json!({ "token": token, "name": name, "gender": gender, "phone": phone, "staffRole": staff }));
     }
     json_resp(200, json!({ "personas": personas }))
 }
@@ -402,43 +448,48 @@ async fn demo_start(req: &Request, db: &D1Database) -> Api {
 // ---------- me ----------
 
 #[derive(Deserialize)]
-struct MatchRow {
+struct MeRoomRow {
     id: String,
-    other_name: Option<String>,
-    other_phone: String,
-    created_at: String,
-}
-
-impl MatchRow {
-    fn to_json(&self) -> Value {
-        json!({ "id": self.id, "otherName": self.other_name.clone().unwrap_or_default(),
-                "otherPhone": self.other_phone, "createdAt": self.created_at })
-    }
+    status: String,
+    my_role: String,
+    accepted_rules_at: Option<String>,
+    last_message_at: Option<String>,
 }
 
 async fn me_get(db: &D1Database, u: &UserRow) -> Api {
     let niat: Vec<NiatRow> = all(
         db,
-        &format!("SELECT {NIAT_COLS} FROM niat WHERE from_user = ? ORDER BY created_at, id"),
+        &format!("SELECT {NIAT_COLS} FROM niat WHERE from_user = ? AND status != 'withdrawn' ORDER BY created_at, id"),
         &[s(&u.id)],
     )
     .await?;
-    let matches: Vec<MatchRow> = all(
+    // Rooms only appear once a staff member has joined (status open or closed).
+    let rooms: Vec<MeRoomRow> = all(
         db,
-        "SELECT m.id AS id, o.name AS other_name, o.phone AS other_phone, m.created_at AS created_at \
-         FROM matches m JOIN users o ON o.id = CASE WHEN m.user_a = ?1 THEN m.user_b ELSE m.user_a END \
-         WHERE m.user_a = ?1 OR m.user_b = ?1 ORDER BY m.created_at, m.id",
+        "SELECT r.id AS id, r.status AS status, rm.role AS my_role, rm.accepted_rules_at AS accepted_rules_at, \
+         (SELECT MAX(created_at) FROM messages WHERE room_id = r.id) AS last_message_at \
+         FROM room_members rm JOIN rooms r ON r.id = rm.room_id \
+         WHERE rm.user_id = ? AND r.status IN ('open','closed') \
+         AND EXISTS (SELECT 1 FROM room_members st WHERE st.room_id = r.id AND st.role IN ('moderator','pembimbing')) \
+         ORDER BY r.created_at, r.id",
         &[s(&u.id)],
     )
     .await?;
-    let active = niat.iter().filter(|n| n.status == "active").count();
+    let rooms_json: Vec<Value> = rooms
+        .iter()
+        .map(|r| {
+            let staff = is_staff_role(&r.my_role);
+            json!({ "id": r.id, "status": r.status, "myRole": r.my_role,
+                    "rulesAccepted": staff || r.accepted_rules_at.is_some(), "lastMessageAt": r.last_message_at })
+        })
+        .collect();
     json_resp(
         200,
         json!({
             "user": u.to_json(),
             "niat": niat.iter().map(NiatRow::to_json).collect::<Vec<_>>(),
-            "matches": matches.iter().map(MatchRow::to_json).collect::<Vec<_>>(),
-            "limits": { "maxActive": MAX_ACTIVE, "active": active },
+            "rooms": rooms_json,
+            "limits": { "maxActive": MAX_ACTIVE, "active": niat.len() },
         }),
     )
 }
@@ -462,6 +513,8 @@ async fn me_put(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
         name: Some(name),
         gender: Some(b.gender),
         is_demo: u.is_demo,
+        staff_role: u.staff_role.clone(),
+        demo_group: u.demo_group.clone(),
     };
     json_resp(200, json!({ "user": updated.to_json() }))
 }
@@ -478,8 +531,9 @@ struct NiatBody {
 struct Counterpart {
     niat_id: String,
     user_id: String,
-    name: Option<String>,
     gender: Option<String>,
+    is_demo: i64,
+    demo_group: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -499,13 +553,15 @@ async fn niat_add(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
     }
     let dup: Option<Value> = first(
         db,
-        "SELECT 1 AS ok FROM niat WHERE from_user = ? AND to_phone = ?",
+        "SELECT 1 AS ok FROM niat WHERE from_user = ? AND to_phone = ? AND status != 'withdrawn'",
         &[s(&u.id), s(&phone)],
     )
     .await?;
     if dup.is_some() {
         return Err(err(409, "duplicate"));
     }
+    // A withdrawn row would collide with UNIQUE(from_user, to_phone); drop it so the number can be re-added.
+    run(db, "DELETE FROM niat WHERE from_user = ? AND to_phone = ? AND status = 'withdrawn'", &[s(&u.id), s(&phone)]).await?;
 
     let id = random_hex(16);
     let invite = random_hex(16);
@@ -515,7 +571,7 @@ async fn niat_add(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
         db,
         "INSERT INTO niat (id, from_user, to_phone, label, status, invite_token, created_at) \
          SELECT ?1, ?2, ?3, ?4, 'active', ?5, ?6 \
-         WHERE (SELECT COUNT(*) FROM niat WHERE from_user = ?2 AND status = 'active') < ?7",
+         WHERE (SELECT COUNT(*) FROM niat WHERE from_user = ?2 AND status != 'withdrawn') < ?7",
         &[s(&id), s(&u.id), s(&phone), opt(&label), s(&invite), s(&created), JsValue::from_f64(MAX_ACTIVE as f64)],
     )
     .await;
@@ -526,7 +582,7 @@ async fn niat_add(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
         Err(e) => return Err(e.into()),
     }
 
-    let mut niat = NiatRow {
+    let niat = NiatRow {
         id: id.clone(),
         to_phone: phone.clone(),
         label,
@@ -538,7 +594,7 @@ async fn niat_add(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
     // Mutual detection: an active niat from the person at `phone`, pointing to me.
     let other: Option<Counterpart> = first(
         db,
-        "SELECT n.id AS niat_id, o.id AS user_id, o.name AS name, o.gender AS gender \
+        "SELECT n.id AS niat_id, o.id AS user_id, o.gender AS gender, o.is_demo AS is_demo, o.demo_group AS demo_group \
          FROM niat n JOIN users o ON o.id = n.from_user \
          WHERE o.phone = ? AND n.to_phone = ? AND n.status = 'active'",
         &[s(&phone), s(&u.phone)],
@@ -554,27 +610,30 @@ async fn niat_add(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
         let is_blocked = blocked.map(|c| c.c > 0).unwrap_or(false);
         if can_match(u.gender.as_deref(), o.gender.as_deref(), is_blocked) {
             let match_id = random_hex(16);
+            let room_id = random_hex(16);
             let at = now_iso();
             let (ua, ub) = (u.id.as_str(), o.user_id.as_str());
+            let room_demo = (u.is_demo != 0 || o.is_demo != 0) as i64 as f64;
+            let group = if u.demo_group.is_some() { u.demo_group.clone() } else { o.demo_group.clone() };
+            let my_role = u.gender.clone().unwrap_or_default();
+            let other_role = o.gender.clone().unwrap_or_default();
             db.batch(vec![
                 db.prepare("INSERT INTO matches (id, user_a, user_b, created_at) VALUES (?, ?, ?, ?)")
                     .bind(&[s(&match_id), s(ua), s(ub), s(&at)])?,
                 db.prepare("UPDATE niat SET status = 'matched' WHERE id = ?").bind(&[s(&id)])?,
                 db.prepare("UPDATE niat SET status = 'matched' WHERE id = ?").bind(&[s(&o.niat_id)])?,
+                db.prepare("INSERT INTO rooms (id, match_id, status, is_demo, demo_group, created_at) VALUES (?, ?, 'waiting', ?, ?, ?)")
+                    .bind(&[s(&room_id), s(&match_id), JsValue::from_f64(room_demo), opt(&group), s(&at)])?,
+                db.prepare("INSERT INTO room_members (room_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)")
+                    .bind(&[s(&room_id), s(ua), s(&my_role), s(&at)])?,
+                db.prepare("INSERT INTO room_members (room_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)")
+                    .bind(&[s(&room_id), s(ub), s(&other_role), s(&at)])?,
             ])
             .await?;
-            niat.status = "matched".into();
-            return json_resp(
-                200,
-                json!({
-                    "niat": niat.to_json(),
-                    "matched": true,
-                    "match": { "id": match_id, "otherName": o.name.unwrap_or_default(), "otherPhone": phone, "createdAt": at },
-                }),
-            );
+            // No-leak: the response is identical whether or not a match happened.
         }
     }
-    json_resp(200, json!({ "niat": niat.to_json(), "matched": false }))
+    json_resp(200, json!({ "niat": niat.to_json() }))
 }
 
 async fn niat_delete(db: &D1Database, u: &UserRow, id: &str) -> Api {
@@ -587,10 +646,16 @@ async fn niat_delete(db: &D1Database, u: &UserRow, id: &str) -> Api {
     let Some(row) = row else {
         return Err(err(404, "not_found"));
     };
-    if row.status == "matched" {
-        return Err(err(409, "matched"));
+    // Same answer for active and matched; matched rows are kept as 'withdrawn' (the room is unaffected).
+    match row.status.as_str() {
+        "active" => {
+            run(db, "DELETE FROM niat WHERE id = ? AND from_user = ? AND status = 'active'", &[s(id), s(&u.id)]).await?;
+        }
+        "matched" => {
+            run(db, "UPDATE niat SET status = 'withdrawn' WHERE id = ? AND from_user = ? AND status = 'matched'", &[s(id), s(&u.id)]).await?;
+        }
+        _ => {}
     }
-    run(db, "DELETE FROM niat WHERE id = ? AND from_user = ? AND status = 'active'", &[s(id), s(&u.id)]).await?;
     json_resp(200, json!({ "ok": true }))
 }
 
@@ -608,5 +673,394 @@ async fn block(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
         &[s(&u.id), s(&phone), s(&now_iso())],
     )
     .await?;
+    json_resp(200, json!({ "ok": true }))
+}
+
+// ---------- rooms ----------
+
+#[derive(Deserialize)]
+struct RoomRow {
+    id: String,
+    status: String,
+    is_demo: i64,
+    demo_group: Option<String>,
+    closed_reason: Option<String>,
+}
+
+struct Access {
+    room: RoomRow,
+    /// Role of the caller inside the room (ikhwan/akhwat/moderator/pembimbing).
+    role: String,
+    staff: bool,
+    rules_accepted: bool,
+    /// True when staff of this caller has joined (staff only; members always true).
+    joined: bool,
+}
+
+fn require_staff(u: &UserRow) -> std::result::Result<&str, ApiError> {
+    u.staff_role.as_deref().ok_or(err(403, "forbidden"))
+}
+
+async fn load_room(db: &D1Database, id: &str) -> std::result::Result<RoomRow, ApiError> {
+    let r: Option<RoomRow> = first(
+        db,
+        "SELECT id, status, is_demo, demo_group, closed_reason FROM rooms WHERE id = ?",
+        &[s(id)],
+    )
+    .await?;
+    r.ok_or(err(404, "not_found"))
+}
+
+#[derive(Deserialize)]
+struct MemberRow {
+    role: String,
+    accepted_rules_at: Option<String>,
+}
+
+/// Resolve what the caller may do in a room; 404 when they are not a participant.
+async fn room_access(db: &D1Database, u: &UserRow, id: &str) -> std::result::Result<Access, ApiError> {
+    let room = load_room(db, id).await?;
+    let mine: Option<MemberRow> = first(
+        db,
+        "SELECT role, accepted_rules_at FROM room_members WHERE room_id = ? AND user_id = ?",
+        &[s(id), s(&u.id)],
+    )
+    .await?;
+    if let Some(sr) = &u.staff_role {
+        if !staff_can_see_room(u.demo_group.as_deref(), room.is_demo != 0, room.demo_group.as_deref()) {
+            return Err(err(404, "not_found"));
+        }
+        let joined = mine.is_some();
+        let role = mine.map(|m| m.role).unwrap_or_else(|| sr.clone());
+        return Ok(Access { room, role, staff: true, rules_accepted: true, joined });
+    }
+    let m = mine.ok_or(err(404, "not_found"))?;
+    if is_staff_role(&m.role) {
+        return Err(err(404, "not_found"));
+    }
+    let staff_joined: Option<Value> = first(
+        db,
+        "SELECT 1 AS ok FROM room_members WHERE room_id = ? AND role IN ('moderator','pembimbing')",
+        &[s(id)],
+    )
+    .await?;
+    if !room_visible_to_member(staff_joined.is_some()) {
+        return Err(err(404, "not_found"));
+    }
+    Ok(Access { room, role: m.role, staff: false, rules_accepted: m.accepted_rules_at.is_some(), joined: true })
+}
+
+#[derive(Deserialize)]
+struct PartRow {
+    role: String,
+    name: Option<String>,
+    phone: String,
+}
+
+#[derive(Deserialize)]
+struct MsgRow {
+    id: String,
+    user_id: String,
+    role: String,
+    kind: String,
+    body: String,
+    hidden: i64,
+    created_at: String,
+    name: Option<String>,
+}
+
+fn msg_label(kind: &str, role: &str, name: Option<&str>) -> String {
+    if kind == "system" {
+        "Sistem".to_string()
+    } else if is_staff_role(role) {
+        staff_label(role, name)
+    } else {
+        member_label(role).to_string()
+    }
+}
+
+fn msg_json(m: &MsgRow, me: &str, reveal_hidden: bool) -> Value {
+    let hide_body = m.hidden != 0 && !reveal_hidden;
+    json!({
+        "id": m.id, "role": m.role, "label": msg_label(&m.kind, &m.role, m.name.as_deref()),
+        "kind": m.kind, "body": if hide_body { "" } else { m.body.as_str() },
+        "hidden": m.hidden != 0, "mine": m.user_id == me, "createdAt": m.created_at,
+    })
+}
+
+async fn room_get(db: &D1Database, u: &UserRow, id: &str) -> Api {
+    let a = room_access(db, u, id).await?;
+    let parts: Vec<PartRow> = all(
+        db,
+        "SELECT rm.role AS role, o.name AS name, o.phone AS phone FROM room_members rm JOIN users o ON o.id = rm.user_id \
+         WHERE rm.room_id = ? ORDER BY rm.joined_at, rm.user_id",
+        &[s(id)],
+    )
+    .await?;
+    let participants: Vec<Value> = parts
+        .iter()
+        .map(|p| {
+            let staff_p = is_staff_role(&p.role);
+            let label = if staff_p { staff_label(&p.role, p.name.as_deref()) } else { member_label(&p.role).to_string() };
+            if a.staff {
+                json!({ "role": p.role, "label": label, "name": p.name, "phone": p.phone })
+            } else {
+                json!({ "role": p.role, "label": label })
+            }
+        })
+        .collect();
+    let msgs: Vec<MsgRow> = all(
+        db,
+        "SELECT * FROM (SELECT m.id AS id, m.user_id AS user_id, m.role AS role, m.kind AS kind, m.body AS body, \
+         m.hidden AS hidden, m.created_at AS created_at, o.name AS name FROM messages m \
+         LEFT JOIN users o ON o.id = m.user_id WHERE m.room_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT 300) \
+         ORDER BY created_at, id",
+        &[s(id)],
+    )
+    .await?;
+    json_resp(
+        200,
+        json!({
+            "room": { "id": a.room.id, "status": a.room.status, "closedReason": a.room.closed_reason },
+            "me": { "role": a.role, "rulesAccepted": a.rules_accepted },
+            "participants": participants,
+            "messages": msgs.iter().map(|m| msg_json(m, &u.id, a.staff)).collect::<Vec<_>>(),
+        }),
+    )
+}
+
+async fn room_accept(db: &D1Database, u: &UserRow, id: &str) -> Api {
+    let a = room_access(db, u, id).await?;
+    if !a.staff {
+        run(
+            db,
+            "UPDATE room_members SET accepted_rules_at = ? WHERE room_id = ? AND user_id = ? AND accepted_rules_at IS NULL",
+            &[s(&now_iso()), s(id), s(&u.id)],
+        )
+        .await?;
+    }
+    json_resp(200, json!({ "ok": true }))
+}
+
+#[derive(Deserialize)]
+struct BodyOnly {
+    body: String,
+}
+
+/// Insert a message and return it in API shape.
+async fn insert_message(db: &D1Database, u: &UserRow, room_id: &str, role: &str, kind: &str, body: &str) -> Api {
+    let id = random_hex(16);
+    let at = now_iso();
+    run(
+        db,
+        "INSERT INTO messages (id, room_id, user_id, role, kind, body, hidden, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+        &[s(&id), s(room_id), s(&u.id), s(role), s(kind), s(body), s(&at)],
+    )
+    .await?;
+    let m = MsgRow {
+        id,
+        user_id: u.id.clone(),
+        role: role.to_string(),
+        kind: kind.to_string(),
+        body: body.to_string(),
+        hidden: 0,
+        created_at: at,
+        name: u.name.clone(),
+    };
+    json_resp(200, msg_json(&m, &u.id, true))
+}
+
+async fn room_post(req: &mut Request, db: &D1Database, u: &UserRow, id: &str) -> Api {
+    let a = room_access(db, u, id).await?;
+    let b: BodyOnly = body(req).await?;
+    let text = validate_message_body(&b.body).ok_or(err(400, "invalid_body"))?;
+    if a.staff && !a.joined {
+        return Err(err(403, "forbidden"));
+    }
+    match post_check(a.staff, &a.room.status, a.rules_accepted) {
+        Ok(()) => {}
+        Err("rules_required") => return Err(err(400, "rules_required")),
+        Err(c) => return Err(err(409, c)),
+    }
+    insert_message(db, u, id, &a.role, "chat", &text).await
+}
+
+// ---------- staff ----------
+
+#[derive(Deserialize)]
+struct StaffRoomRow {
+    id: String,
+    status: String,
+    created_at: String,
+    opened_at: Option<String>,
+    message_count: i64,
+    last_message_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StaffMemberRow {
+    room_id: String,
+    role: String,
+    name: Option<String>,
+    phone: String,
+}
+
+async fn staff_rooms(db: &D1Database, u: &UserRow) -> Api {
+    require_staff(u)?;
+    let (filter, args): (&str, Vec<JsValue>) = match &u.demo_group {
+        Some(g) => ("r.is_demo = 1 AND r.demo_group = ?", vec![s(g)]),
+        None => ("r.is_demo = 0", vec![]),
+    };
+    let rooms: Vec<StaffRoomRow> = all(
+        db,
+        &format!(
+            "SELECT r.id AS id, r.status AS status, r.created_at AS created_at, r.opened_at AS opened_at, \
+             (SELECT COUNT(*) FROM messages WHERE room_id = r.id) AS message_count, \
+             (SELECT MAX(created_at) FROM messages WHERE room_id = r.id) AS last_message_at \
+             FROM rooms r WHERE {filter}"
+        ),
+        &args,
+    )
+    .await?;
+    let members: Vec<StaffMemberRow> = all(
+        db,
+        &format!(
+            "SELECT rm.room_id AS room_id, rm.role AS role, o.name AS name, o.phone AS phone \
+             FROM room_members rm JOIN rooms r ON r.id = rm.room_id JOIN users o ON o.id = rm.user_id \
+             WHERE {filter} ORDER BY rm.joined_at, rm.user_id"
+        ),
+        &args,
+    )
+    .await?;
+    let mut rooms = rooms;
+    // Waiting first, then by last activity (newest first).
+    rooms.sort_by(|a, b| {
+        let wa = a.status != "waiting";
+        let wb = b.status != "waiting";
+        wa.cmp(&wb).then_with(|| {
+            let ka = a.last_message_at.clone().unwrap_or_else(|| a.created_at.clone());
+            let kb = b.last_message_at.clone().unwrap_or_else(|| b.created_at.clone());
+            kb.cmp(&ka)
+        })
+    });
+    let out: Vec<Value> = rooms
+        .iter()
+        .map(|r| {
+            let mine = members.iter().filter(|m| m.room_id == r.id);
+            let ms: Vec<Value> = mine
+                .clone()
+                .filter(|m| !is_staff_role(&m.role))
+                .map(|m| json!({ "role": m.role, "name": m.name, "phone": m.phone }))
+                .collect();
+            let st: Vec<Value> = mine
+                .filter(|m| is_staff_role(&m.role))
+                .map(|m| json!({ "role": m.role, "name": m.name }))
+                .collect();
+            json!({ "id": r.id, "status": r.status, "createdAt": r.created_at, "openedAt": r.opened_at,
+                    "members": ms, "staff": st, "messageCount": r.message_count, "lastMessageAt": r.last_message_at })
+        })
+        .collect();
+    json_resp(200, json!({ "rooms": out }))
+}
+
+#[derive(Deserialize)]
+struct JoinBody {
+    role: Option<String>,
+}
+
+async fn staff_join(req: &mut Request, db: &D1Database, u: &UserRow, id: &str) -> Api {
+    let own = require_staff(u)?.to_string();
+    // Body is optional.
+    let b: Option<JoinBody> = req.json::<JoinBody>().await.ok();
+    let role = b.and_then(|b| b.role).unwrap_or(own);
+    if !is_staff_role(&role) {
+        return Err(err(400, "invalid_role"));
+    }
+    let a = room_access(db, u, id).await?;
+    let now = now_iso();
+    run(
+        db,
+        "INSERT OR IGNORE INTO room_members (room_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)",
+        &[s(id), s(&u.id), s(&role), s(&now)],
+    )
+    .await?;
+    let opened = run(
+        db,
+        "UPDATE rooms SET status = 'open', opened_at = ? WHERE id = ? AND status = 'waiting'",
+        &[s(&now), s(id)],
+    )
+    .await?;
+    let mut status = a.room.status.clone();
+    if opened > 0 {
+        status = "open".into();
+        let sys = random_hex(16);
+        run(
+            db,
+            "INSERT INTO messages (id, room_id, user_id, role, kind, body, hidden, created_at) VALUES (?, ?, ?, ?, 'system', ?, 0, ?)",
+            &[s(&sys), s(id), s(&u.id), s(&role), s("Ruang dibuka. Moderator sudah hadir."), s(&now)],
+        )
+        .await?;
+    }
+    json_resp(200, json!({ "ok": true, "room": { "id": id, "status": status } }))
+}
+
+async fn staff_warn(req: &mut Request, db: &D1Database, u: &UserRow, id: &str) -> Api {
+    require_staff(u)?;
+    let a = room_access(db, u, id).await?;
+    let b: BodyOnly = body(req).await?;
+    let text = validate_message_body(&b.body).ok_or(err(400, "invalid_body"))?;
+    if !a.joined {
+        return Err(err(403, "forbidden"));
+    }
+    if a.room.status == "closed" {
+        return Err(err(409, "room_not_open"));
+    }
+    insert_message(db, u, id, &a.role, "warning", &text).await
+}
+
+#[derive(Deserialize)]
+struct CloseBody {
+    reason: Option<String>,
+}
+
+async fn staff_close(req: &mut Request, db: &D1Database, u: &UserRow, id: &str) -> Api {
+    let own = require_staff(u)?.to_string();
+    let a = room_access(db, u, id).await?;
+    let b: Option<CloseBody> = req.json::<CloseBody>().await.ok();
+    let reason = validate_reason(b.as_ref().and_then(|b| b.reason.as_deref())).map_err(|_| err(400, "invalid_reason"))?;
+    if a.room.status != "closed" {
+        let now = now_iso();
+        run(
+            db,
+            "UPDATE rooms SET status = 'closed', closed_at = ?, closed_reason = ? WHERE id = ? AND status != 'closed'",
+            &[s(&now), opt(&reason), s(id)],
+        )
+        .await?;
+        let text = match &reason {
+            Some(r) => format!("Ruang ditutup: {r}"),
+            None => "Ruang ditutup.".to_string(),
+        };
+        let role = if a.joined { a.role } else { own };
+        let sys = random_hex(16);
+        run(
+            db,
+            "INSERT INTO messages (id, room_id, user_id, role, kind, body, hidden, created_at) VALUES (?, ?, ?, ?, 'system', ?, 0, ?)",
+            &[s(&sys), s(id), s(&u.id), s(&role), s(&text), s(&now)],
+        )
+        .await?;
+    }
+    json_resp(200, json!({ "ok": true }))
+}
+
+async fn staff_hide(db: &D1Database, u: &UserRow, msg_id: &str) -> Api {
+    require_staff(u)?;
+    #[derive(Deserialize)]
+    struct R {
+        room_id: String,
+    }
+    let m: Option<R> = first(db, "SELECT room_id FROM messages WHERE id = ?", &[s(msg_id)]).await?;
+    let m = m.ok_or(err(404, "not_found"))?;
+    room_access(db, u, &m.room_id).await?;
+    run(db, "UPDATE messages SET hidden = 1 WHERE id = ?", &[s(msg_id)]).await?;
     json_resp(200, json!({ "ok": true }))
 }

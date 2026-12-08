@@ -118,6 +118,79 @@ pub fn constant_time_eq(a: &str, b: &str) -> bool {
     diff == 0
 }
 
+pub const MESSAGE_MAX: usize = 1000;
+pub const REASON_MAX: usize = 200;
+
+pub fn is_staff_role(r: &str) -> bool {
+    r == "moderator" || r == "pembimbing"
+}
+
+/// Message / warning body: trimmed, 1 to 1000 chars.
+pub fn validate_message_body(raw: &str) -> Option<String> {
+    let t = raw.trim();
+    let n = t.chars().count();
+    if n >= 1 && n <= MESSAGE_MAX {
+        Some(t.to_string())
+    } else {
+        None
+    }
+}
+
+/// Optional close reason: blank is None, over 200 chars is Err.
+pub fn validate_reason(raw: Option<&str>) -> Result<Option<String>, ()> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(t) if t.chars().count() <= REASON_MAX => Ok(Some(t.to_string())),
+        Some(_) => Err(()),
+    }
+}
+
+/// Anonymous label a member shows under inside a room.
+pub fn member_label(role: &str) -> &'static str {
+    match role {
+        "ikhwan" => "Ikhwan",
+        "akhwat" => "Akhwat",
+        _ => "Peserta",
+    }
+}
+
+/// Label for a staff member: "Moderator · Name".
+pub fn staff_label(role: &str, name: Option<&str>) -> String {
+    let r = if role == "pembimbing" { "Pembimbing" } else { "Moderator" };
+    match name.map(str::trim) {
+        Some(n) if !n.is_empty() => format!("{r} \u{b7} {n}"),
+        _ => r.to_string(),
+    }
+}
+
+/// A room is visible to its two members only once a staff member has joined.
+pub fn room_visible_to_member(staff_joined: bool) -> bool {
+    staff_joined
+}
+
+/// Demo/staff isolation: demo staff see only rooms of their own demo group;
+/// real staff see only non-demo rooms.
+pub fn staff_can_see_room(staff_group: Option<&str>, room_is_demo: bool, room_group: Option<&str>) -> bool {
+    match staff_group {
+        Some(g) => room_is_demo && room_group == Some(g),
+        None => !room_is_demo,
+    }
+}
+
+/// Posting rule. Returns the error code (400 rules_required, 409 room_not_open).
+pub fn post_check(is_staff: bool, room_status: &str, rules_accepted: bool) -> Result<(), &'static str> {
+    if is_staff {
+        return if room_status == "closed" { Err("room_not_open") } else { Ok(()) };
+    }
+    if room_status != "open" {
+        return Err("room_not_open");
+    }
+    if !rules_accepted {
+        return Err("rules_required");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +259,33 @@ mod tests {
         assert!(constant_time_eq("secret", "secret"));
         assert!(!constant_time_eq("secret", "secreT"));
         assert!(!constant_time_eq("secret", "secret2"));
+    }
+
+    #[test]
+    fn room_rules() {
+        assert_eq!(member_label("ikhwan"), "Ikhwan");
+        assert_eq!(member_label("akhwat"), "Akhwat");
+        assert_eq!(staff_label("moderator", Some("Sari")), "Moderator \u{b7} Sari");
+        assert_eq!(staff_label("pembimbing", None), "Pembimbing");
+        assert!(!room_visible_to_member(false));
+        assert!(room_visible_to_member(true));
+        assert!(staff_can_see_room(Some("g1"), true, Some("g1")));
+        assert!(!staff_can_see_room(Some("g1"), true, Some("g2")));
+        assert!(!staff_can_see_room(Some("g1"), false, None));
+        assert!(staff_can_see_room(None, false, None));
+        assert!(!staff_can_see_room(None, true, Some("g1")));
+        assert_eq!(post_check(false, "open", false), Err("rules_required"));
+        assert_eq!(post_check(false, "open", true), Ok(()));
+        assert_eq!(post_check(false, "closed", true), Err("room_not_open"));
+        assert_eq!(post_check(false, "waiting", true), Err("room_not_open"));
+        assert_eq!(post_check(true, "waiting", false), Ok(()));
+        assert_eq!(post_check(true, "closed", false), Err("room_not_open"));
+        assert_eq!(validate_message_body("  hi "), Some("hi".into()));
+        assert_eq!(validate_message_body("   "), None);
+        assert!(validate_message_body(&"a".repeat(1000)).is_some());
+        assert_eq!(validate_message_body(&"a".repeat(1001)), None);
+        assert_eq!(validate_reason(Some("")), Ok(None));
+        assert!(validate_reason(Some(&"a".repeat(201))).is_err());
+        assert!(is_staff_role("moderator") && !is_staff_role("admin"));
     }
 }

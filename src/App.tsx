@@ -1,23 +1,34 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, ApiError, session, type Gender, type Me, type Persona } from './api'
+import {
+  api,
+  ApiError,
+  session,
+  type Gender,
+  type Me,
+  type Message,
+  type Persona,
+  type RoomDetail,
+  type StaffRole,
+  type StaffRoom,
+} from './api'
 import { detectLang, STRINGS, type Lang, type Strings } from './i18n'
-
-const TLN_URL = 'https://taaruflalunikah.id'
 
 type Route =
   | { name: 'landing' }
   | { name: 'verify' }
   | { name: 'profile' }
   | { name: 'home' }
-  | { name: 'match'; id: string }
+  | { name: 'staff' }
+  | { name: 'room'; id: string }
   | { name: 'invite'; token: string }
 
 function parseHash(hash: string): Route {
-  const m = hash.match(/^#\/(match|i)\/([\w-]+)$/)
-  if (m) return m[1] === 'match' ? { name: 'match', id: m[2] } : { name: 'invite', token: m[2] }
+  const m = hash.match(/^#\/(room|i)\/([\w-]+)$/)
+  if (m) return m[1] === 'room' ? { name: 'room', id: m[2] } : { name: 'invite', token: m[2] }
   if (hash === '#/verify') return { name: 'verify' }
   if (hash === '#/profile') return { name: 'profile' }
   if (hash === '#/home') return { name: 'home' }
+  if (hash === '#/staff') return { name: 'staff' }
   return { name: 'landing' }
 }
 
@@ -38,7 +49,29 @@ function useRoute() {
   return route
 }
 
+/** Runs `fn` now and then every `ms` while mounted (and restarts when `fn` changes). */
+function usePoll(fn: () => Promise<void>, ms: number) {
+  useEffect(() => {
+    let alive = true
+    let timer: number | undefined
+    const tick = async () => {
+      try {
+        await fn()
+      } catch {
+        // transient errors: try again on the next tick
+      }
+      if (alive) timer = window.setTimeout(tick, ms)
+    }
+    void tick()
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [fn, ms])
+}
+
 const fmtPhone = (p: string) => `+${p}`
+const fmtTime = (iso: string, locale: string) => new Date(iso).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
 
 export default function App() {
   const route = useRoute()
@@ -104,26 +137,25 @@ export default function App() {
     const { personas } = await api.startDemo()
     session.setDemo(personas)
     setDemo(personas)
-    session.set(personas[0].token)
+    const first = personas.find((p) => p.gender === 'ikhwan') ?? personas[0]
+    session.set(first.token)
     await refresh()
     go('/home')
   }
 
-  const switchPersona = async () => {
-    if (!demo || !me) return
-    const other = demo.find((p) => p.phone !== me.user.phone)
-    if (!other) return
-    session.set(other.token)
-    await refresh()
-    go('/home')
+  const switchTo = async (p: Persona) => {
+    session.set(p.token)
+    const data = await refresh()
+    go(data?.user.staffRole ? '/staff' : '/home')
   }
 
-  const viewKey = route.name === 'match' ? `match-${route.id}` : route.name
+  // keyed by account too, so switching demo personas never carries form state across
+  const viewKey = `${me?.user.id ?? 'anon'}-${route.name === 'room' ? `room-${route.id}` : route.name}`
 
   return (
     <div className="shell">
       <header className="header">
-        <a href={me ? '#/home' : '#/'} className="brand">
+        <a href={me ? (me.user.staffRole ? '#/staff' : '#/home') : '#/'} className="brand">
           <Seal />
           <span>{t.brand}</span>
         </a>
@@ -139,10 +171,20 @@ export default function App() {
 
       {demo && me?.user.isDemo && (
         <div className="demo-bar">
-          <span>{t.demoBar(me.user.name ?? '')}</span>
-          <button type="button" className="chip" onClick={switchPersona}>
-            {t.demoSwitch(demo.find((p) => p.phone !== me.user.phone)?.name ?? '')}
-          </button>
+          <span>{t.demoAs}</span>
+          <div className="persona-switch" role="group" aria-label={t.demoAs}>
+            {demo.map((p) => (
+              <button
+                key={p.token}
+                type="button"
+                className={`chip${p.phone === me.user.phone ? ' is-on' : ''}`}
+                aria-pressed={p.phone === me.user.phone}
+                onClick={() => switchTo(p)}
+              >
+                {p.staffRole ? 'Moderator' : p.name}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -150,10 +192,9 @@ export default function App() {
         {route.name === 'landing' && <Landing t={t} signedIn={Boolean(me)} onDemo={startDemo} />}
         {route.name === 'verify' && <Verify t={t} onSignedIn={refresh} />}
         {route.name === 'profile' && <Profile t={t} me={me} onSaved={refresh} />}
-        {route.name === 'home' && (
-          <Home t={t} me={me} demo={demo} onChange={refresh} onSignOut={signOut} />
-        )}
-        {route.name === 'match' && <MatchView t={t} me={me} id={route.id} />}
+        {route.name === 'home' && <Home t={t} me={me} demo={demo} onChange={refresh} onSignOut={signOut} />}
+        {route.name === 'staff' && <StaffConsole t={t} me={me} demo={demo} onSignOut={signOut} />}
+        {route.name === 'room' && <RoomView t={t} me={me} id={route.id} />}
         {route.name === 'invite' && <InviteView t={t} token={route.token} />}
       </main>
 
@@ -229,7 +270,8 @@ function Verify({ t, onSignedIn }: { t: Strings; onSignedIn: () => Promise<Me | 
             if (s.status === 'verified' && s.token) {
               session.set(s.token)
               const me = await onSignedIn()
-              go(s.needsProfile || !me?.user.name ? '/profile' : '/home')
+              if (me?.user.staffRole) go('/staff')
+              else go(s.needsProfile || !me?.user.name ? '/profile' : '/home')
               return
             }
             if (s.status === 'expired' || s.status === 'consumed') {
@@ -276,10 +318,14 @@ function Verify({ t, onSignedIn }: { t: Strings; onSignedIn: () => Promise<Me | 
           ) : (
             <>
               <p className="error">{t.verifyExpired}</p>
-              <button type="button" className="btn btn-primary" onClick={() => {
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
                   setState('loading')
                   setAttempt((n) => n + 1)
-                }}>
+                }}
+              >
                 {t.verifyRetry}
               </button>
             </>
@@ -296,9 +342,7 @@ function Profile({ t, me, onSaved }: { t: Strings; me: Me | null; onSaved: () =>
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  if (!session.token) {
-    return <Redirect to="/verify" />
-  }
+  if (!session.token) return <Redirect to="/verify" />
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -343,6 +387,22 @@ function Profile({ t, me, onSaved }: { t: Strings; me: Me | null; onSaved: () =>
   )
 }
 
+function DemoGuide({ t, demo }: { t: Strings; demo: Persona[] }) {
+  const ikhwan = demo.find((p) => p.gender === 'ikhwan')
+  const akhwat = demo.find((p) => p.gender === 'akhwat')
+  if (!ikhwan || !akhwat) return null
+  return (
+    <div className="card demo-tip">
+      <p className="section-title">{t.demoGuideTitle}</p>
+      <ol>
+        <li>{t.demoGuideSave(ikhwan.name, akhwat.name, akhwat.phone)}</li>
+        <li>{t.demoGuideSave(akhwat.name, ikhwan.name, ikhwan.phone)}</li>
+        <li>{t.demoGuideOpen}</li>
+      </ol>
+    </div>
+  )
+}
+
 function Home({
   t,
   me,
@@ -360,6 +420,7 @@ function Home({
   const [label, setLabel] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [saved, setSaved] = useState(false)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [blockPhone, setBlockPhone] = useState('')
   const [blockMsg, setBlockMsg] = useState('')
@@ -367,29 +428,31 @@ function Home({
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), [])
 
-  if (!session.token) {
-    return <Redirect to="/" />
-  }
-  if (!me) return <p className="muted">{t.loading}</p>
-  if (!me.user.name || !me.user.gender) {
-    return <Redirect to="/profile" />
-  }
+  // rooms appear when a guide opens them, so keep the home screen fresh
+  const poll = useCallback(async () => {
+    if (session.token) await onChange()
+  }, [onChange])
+  usePoll(poll, 8000)
 
-  const active = me.niat.filter((n) => n.status === 'active')
+  if (!session.token) return <Redirect to="/" />
+  if (!me) return <p className="muted">{t.loading}</p>
+  if (me.user.staffRole) return <Redirect to="/staff" />
+  if (!me.user.name || !me.user.gender) return <Redirect to="/profile" />
+
   const full = me.limits.active >= me.limits.maxActive
-  const other = demo?.find((p) => p.phone !== me.user.phone)
 
   const add = async (e: FormEvent) => {
     e.preventDefault()
     if (!phone.trim()) return
     setBusy(true)
     setErr('')
+    setSaved(false)
     try {
-      const res = await api.addNiat(phone.trim(), label.trim())
+      await api.addNiat(phone.trim(), label.trim())
       setPhone('')
       setLabel('')
+      setSaved(true)
       await onChange()
-      if (res.matched && res.match) go(`/match/${res.match.id}`)
     } catch (e2) {
       setErr(e2 instanceof ApiError ? (t.errors[e2.code] ?? t.error) : t.error)
     } finally {
@@ -398,8 +461,7 @@ function Home({
   }
 
   const share = async (id: string, token: string) => {
-    const link = `${location.origin}/#/i/${token}`
-    const text = t.inviteText(link)
+    const text = t.inviteText(`${location.origin}/#/i/${token}`)
     if (navigator.share) {
       try {
         await navigator.share({ text })
@@ -437,13 +499,13 @@ function Home({
 
   return (
     <section>
-      {me.matches.length > 0 && (
-        <div className="matches">
-          <h2 className="section-title">{t.matchesTitle}</h2>
-          {me.matches.map((m) => (
-            <a key={m.id} href={`#/match/${m.id}`} className="card match-card">
-              <span className="match-name">{m.otherName}</span>
-              <span className="muted small">{t.openMatch} →</span>
+      {me.rooms.length > 0 && (
+        <div className="rooms">
+          <h2 className="section-title">{t.roomsTitle}</h2>
+          {me.rooms.map((r) => (
+            <a key={r.id} href={`#/room/${r.id}`} className={`card room-card${r.status === 'closed' ? ' is-closed' : ''}`}>
+              <span className="room-card-title">{r.status === 'closed' ? t.roomClosed : t.roomReady}</span>
+              <span className="muted small">{t.enterRoom} →</span>
             </a>
           ))}
         </div>
@@ -454,19 +516,15 @@ function Home({
         <span className="pill">{t.count(me.limits.active, me.limits.maxActive)}</span>
       </div>
 
-      {active.length === 0 && <p className="muted">{t.empty}</p>}
+      {me.niat.length === 0 && <p className="muted">{t.empty}</p>}
 
       <ul className="niat-list">
-        {active.map((n) => (
+        {me.niat.map((n) => (
           <li key={n.id} className="card niat">
             <div className="niat-main">
               <span className="niat-label">{n.label || fmtPhone(n.toPhone)}</span>
               {n.label && <span className="muted small">{fmtPhone(n.toPhone)}</span>}
             </div>
-            <span className="status">
-              <span className="dot" aria-hidden="true" />
-              {t.waiting}
-            </span>
             <div className="niat-actions">
               <button type="button" className="link-btn" onClick={() => share(n.id, n.inviteToken)}>
                 {copiedId === n.id ? t.copied : t.shareInvite}
@@ -478,15 +536,9 @@ function Home({
           </li>
         ))}
       </ul>
-      {active.length > 0 && <p className="muted small tip">{t.inviteTip}</p>}
+      {me.niat.length > 0 && <p className="muted small tip">{t.inviteTip}</p>}
 
-      {demo && other && !me.matches.some((m) => m.otherPhone === other.phone) && (
-        <p className="card demo-tip">
-          {me.niat.some((n) => n.toPhone === other.phone)
-            ? t.demoTipNext(other.name, me.user.phone)
-            : t.demoTip(other.name, other.phone)}
-        </p>
-      )}
+      {demo && <DemoGuide t={t} demo={demo} />}
 
       {full ? (
         <p className="muted">{t.limitReached}</p>
@@ -496,7 +548,10 @@ function Home({
             <span className="field-label">{t.phoneLabel}</span>
             <input
               value={phone}
-              onChange={(e) => setPhone(e.target.value)}
+              onChange={(e) => {
+                setPhone(e.target.value)
+                setSaved(false)
+              }}
               inputMode="tel"
               autoComplete="off"
               placeholder={t.phonePlaceholder}
@@ -509,6 +564,7 @@ function Home({
             <span className="field-hint">{t.noteHint}</span>
           </label>
           {err && <p className="error">{err}</p>}
+          {saved && <p className="ok-note">{t.savedNote}</p>}
           <button type="submit" className="btn btn-primary" disabled={busy || !phone.trim()}>
             {t.saveSecretly}
           </button>
@@ -534,54 +590,325 @@ function Home({
   )
 }
 
-function MatchView({ t, me, id }: { t: Strings; me: Me | null; id: string }) {
-  const [copied, setCopied] = useState(false)
+function StaffConsole({
+  t,
+  me,
+  demo,
+  onSignOut,
+}: {
+  t: Strings
+  me: Me | null
+  demo: Persona[] | null
+  onSignOut: () => Promise<void>
+}) {
+  const [rooms, setRooms] = useState<StaffRoom[] | null>(null)
+  const [err, setErr] = useState('')
+  const isStaff = Boolean(me?.user.staffRole)
+
+  const poll = useCallback(async () => {
+    if (!isStaff) return
+    const res = await api.staffRooms()
+    setRooms(Array.isArray(res) ? res : res.rooms)
+  }, [isStaff])
+  usePoll(poll, 5000)
+
+  if (!session.token) return <Redirect to="/" />
   if (!me) return <p className="muted">{t.loading}</p>
-  const match = me.matches.find((m) => m.id === id)
-  if (!match) {
-    return <Redirect to="/home" />
+  if (!me.user.staffRole) return <Redirect to="/home" />
+
+  const join = async (id: string, role: StaffRole) => {
+    setErr('')
+    try {
+      await api.join(id, role)
+      go(`/room/${id}`)
+    } catch {
+      setErr(t.error)
+    }
   }
-  const wali = t.waliText(match.otherName)
+
+  const statusLabel = (s: StaffRoom['status']) =>
+    s === 'waiting' ? t.staffWaiting : s === 'open' ? t.staffOpen : t.staffClosed
+
   return (
-    <section className="match">
-      <a href="#/home" className="back">
-        ← {t.back}
-      </a>
-      <div className="reveal">
-        <p className="eyebrow">{t.matchEyebrow}</p>
-        <h1>
-          {me.user.name} <span className="amp">&</span> {match.otherName}
-        </h1>
-      </div>
-      <p className="lead">{t.matchBody}</p>
-      <ol className="steps">
-        {t.matchSteps.map((s, i) => (
-          <li key={s}>
-            <span className="step-num">{i + 1}</span>
-            <span>{s}</span>
+    <section>
+      <h1>{t.staffTitle}</h1>
+      {demo && <p className="card demo-tip">{t.demoStaffTip}</p>}
+      {err && <p className="error">{err}</p>}
+      {rooms === null && <p className="muted">{t.loading}</p>}
+      {rooms?.length === 0 && <p className="muted">{t.staffEmpty}</p>}
+      <ul className="niat-list">
+        {rooms?.map((r) => (
+          <li key={r.id} className="card staff-room">
+            <div className="staff-room-head">
+              <span className={`badge status-${r.status}`}>{statusLabel(r.status)}</span>
+              <span className="muted small">{t.staffMessages(r.messageCount)}</span>
+            </div>
+            <ul className="people">
+              {r.members.map((m) => (
+                <li key={m.phone}>
+                  <strong>{m.role === 'ikhwan' ? 'Ikhwan' : 'Akhwat'}:</strong> {m.name ?? '-'}{' '}
+                  <span className="muted small">{fmtPhone(m.phone)}</span>
+                </li>
+              ))}
+            </ul>
+            {r.staff.length > 0 && (
+              <p className="muted small">
+                {r.staff.map((s) => `${s.role === 'moderator' ? t.moderator : t.pembimbing}: ${s.name ?? '-'}`).join(' · ')}
+              </p>
+            )}
+            <div className="niat-actions">
+              {r.status === 'waiting' ? (
+                <>
+                  <button type="button" className="link-btn" onClick={() => join(r.id, 'moderator')}>
+                    {t.joinAs(t.moderator)}
+                  </button>
+                  <button type="button" className="link-btn" onClick={() => join(r.id, 'pembimbing')}>
+                    {t.joinAs(t.pembimbing)}
+                  </button>
+                </>
+              ) : (
+                <a className="link-btn" href={`#/room/${r.id}`}>
+                  {t.openRoom} →
+                </a>
+              )}
+            </div>
           </li>
         ))}
-      </ol>
-      <div className="stack">
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(wali)
-              setCopied(true)
-            } catch {
-              window.prompt('', wali)
-            }
-          }}
-        >
-          {copied ? t.copied : t.copyWali}
-        </button>
-        <a className="btn btn-ghost" href={TLN_URL} target="_blank" rel="noreferrer">
-          {t.continueTln}
-        </a>
-      </div>
+      </ul>
+      <button type="button" className="link-btn signout" onClick={onSignOut}>
+        {t.logout}
+      </button>
     </section>
+  )
+}
+
+function RoomView({ t, me, id }: { t: Strings; me: Me | null; id: string }) {
+  const [detail, setDetail] = useState<RoomDetail | null>(null)
+  const [missing, setMissing] = useState(false)
+  const [text, setText] = useState('')
+  const [asWarning, setAsWarning] = useState(false)
+  const [err, setErr] = useState('')
+  const [closing, setClosing] = useState(false)
+  const [reason, setReason] = useState('')
+  const listRef = useRef<HTMLDivElement>(null)
+  const lastCount = useRef(0)
+  const isStaff = Boolean(me?.user.staffRole)
+
+  const load = useCallback(async () => {
+    try {
+      const d = await api.room(id)
+      setDetail(d)
+      setMissing(false)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setMissing(true)
+      else throw e
+    }
+  }, [id])
+  usePoll(load, 3000)
+
+  // keep the newest message in view when new ones arrive
+  const count = detail?.messages.length ?? 0
+  useEffect(() => {
+    if (count > lastCount.current) listRef.current?.lastElementChild?.scrollIntoView({ block: 'end' })
+    lastCount.current = count
+  }, [count])
+
+  if (!session.token) return <Redirect to="/" />
+  const back = isStaff ? '#/staff' : '#/home'
+
+  if (missing) {
+    return (
+      <section>
+        <a href={back} className="back">
+          ← {t.back}
+        </a>
+        <p className="muted">{isStaff ? t.waitingStaff : t.room404}</p>
+        {isStaff && (
+          <div className="stack">
+            <button type="button" className="btn btn-primary" onClick={() => api.join(id, 'moderator').then(load)}>
+              {t.joinAs(t.moderator)}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => api.join(id, 'pembimbing').then(load)}>
+              {t.joinAs(t.pembimbing)}
+            </button>
+          </div>
+        )}
+      </section>
+    )
+  }
+  if (!detail) return <p className="muted">{t.loading}</p>
+
+  const closed = detail.room.status === 'closed'
+  const isMember = detail.me.role === 'ikhwan' || detail.me.role === 'akhwat'
+  const mustAccept = isMember && !detail.me.rulesAccepted && !closed
+  const staffJoined = isStaff && Boolean(detail.me.role)
+  const canWrite = !closed && (staffJoined || (isMember && detail.room.status === 'open' && detail.me.rulesAccepted))
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault()
+    const body = text.trim()
+    if (!body) return
+    setErr('')
+    try {
+      if (isStaff && asWarning) await api.warn(id, body)
+      else await api.post(id, body)
+      setText('')
+      setAsWarning(false)
+      await load()
+    } catch (e2) {
+      setErr(e2 instanceof ApiError ? (t.errors[e2.code] ?? t.error) : t.error)
+    }
+  }
+
+  return (
+    <section className="room">
+      <a href={back} className="back">
+        ← {t.back}
+      </a>
+      <h1>{t.roomTitle}</h1>
+      <p className="muted">{t.roomIntro}</p>
+
+      {isStaff && (
+        <div className="card participants">
+          {detail.participants.map((p) => (
+            <p key={`${p.role}-${p.label}`}>
+              <strong>{p.label}</strong>
+              {(p.role === 'ikhwan' || p.role === 'akhwat') && p.name && <> · {p.name}</>}
+              {(p.role === 'ikhwan' || p.role === 'akhwat') && p.phone && (
+                <span className="muted small"> · {fmtPhone(p.phone)}</span>
+              )}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {closed && <p className="banner">{t.closedBanner(detail.room.closedReason)}</p>}
+
+      {mustAccept ? (
+        <div className="card rules">
+          <h2 className="section-title">{t.rulesTitle}</h2>
+          <ol>
+            {t.rules.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ol>
+          <button type="button" className="btn btn-primary" onClick={() => api.acceptRules(id).then(load)}>
+            {t.agree}
+          </button>
+        </div>
+      ) : (
+        <>
+          <details className="topics">
+            <summary>{t.topicsTitle}</summary>
+            <ul>
+              {t.topics.map((x) => (
+                <li key={x}>{x}</li>
+              ))}
+            </ul>
+          </details>
+
+          <div className="messages" ref={listRef} aria-live="polite">
+            {detail.messages.map((m) =>
+              m.kind === 'system' ? (
+                <p key={m.id} className="msg-system">
+                  {/clos|tutup/i.test(m.body) ? t.sysClosed : t.sysOpened}
+                </p>
+              ) : (
+                <MessageBubble key={m.id} t={t} m={m} canHide={isStaff} onHide={() => api.hide(m.id).then(load)} />
+              ),
+            )}
+            {detail.room.status === 'waiting' && <p className="msg-system">{t.waitingStaff}</p>}
+          </div>
+
+          {isStaff && !staffJoined && !closed && (
+            <div className="stack">
+              <button type="button" className="btn btn-primary" onClick={() => api.join(id, 'moderator').then(load)}>
+                {t.joinAs(t.moderator)}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => api.join(id, 'pembimbing').then(load)}>
+                {t.joinAs(t.pembimbing)}
+              </button>
+            </div>
+          )}
+
+          {canWrite && (
+            <form onSubmit={send} className="composer">
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={t.composerPlaceholder}
+                rows={1}
+                maxLength={1000}
+              />
+              {isStaff && (
+                <label className="check">
+                  <input type="checkbox" checked={asWarning} onChange={(e) => setAsWarning(e.target.checked)} />
+                  <span>{t.asWarning}</span>
+                </label>
+              )}
+              {err && <p className="error">{err}</p>}
+              <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
+                {t.send}
+              </button>
+            </form>
+          )}
+        </>
+      )}
+
+      {staffJoined && !closed && (
+        <div className="close-room">
+          {closing ? (
+            <div className="stack">
+              <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t.closeReason} maxLength={200} />
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={async () => {
+                  await api.close(id, reason.trim())
+                  setClosing(false)
+                  await load()
+                }}
+              >
+                {t.confirmClose}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => setClosing(false)}>
+                {t.cancel}
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="link-btn danger" onClick={() => setClosing(true)}>
+              {t.closeRoom}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function MessageBubble({ t, m, canHide, onHide }: { t: Strings; m: Message; canHide: boolean; onHide: () => void }) {
+  const staff = m.role === 'moderator' || m.role === 'pembimbing'
+  const cls = ['msg', m.mine && 'mine', staff && 'staff', m.kind === 'warning' && 'warning'].filter(Boolean).join(' ')
+  return (
+    <div className={cls}>
+      <span className="msg-meta">
+        {m.mine ? t.you : m.label}
+        {m.kind === 'warning' && <span className="tag">{t.warningTag}</span>}
+        <span className="muted"> · {fmtTime(m.createdAt, t.locale)}</span>
+      </span>
+      {m.hidden && canHide ? (
+        <span className="msg-body is-hidden">
+          <span className="tag">{t.hiddenTag}</span> {m.body}
+        </span>
+      ) : (
+        <span className={`msg-body${m.hidden ? ' is-hidden' : ''}`}>{m.hidden ? t.hiddenMsg : m.body}</span>
+      )}
+      {canHide && !m.hidden && !staff && (
+        <button type="button" className="link-btn tiny" onClick={onHide}>
+          {t.hide}
+        </button>
+      )}
+    </div>
   )
 }
 

@@ -99,3 +99,63 @@ Decisions the spec left open (implemented in `worker/`):
 - Blocking does not withdraw existing niat; it only prevents future matches.
 - IDs are 128-bit hex, session tokens 256-bit hex, from Web Crypto `getRandomValues`. Session tokens are stored as SHA-256 hex.
 - `GET /api/me` returns `niat` ordered by creation time, including `matched` ones.
+
+## v2: moderated taaruf room, no reveal (decided 8 Dec 2026)
+
+The app must never tell a user WHICH of their saved numbers matched (khalwat concern: knowing who leads to private chatting outside). A mutual match creates a **taaruf room** inside the app. Identities stay anonymous inside the room: the two people appear only as "Ikhwan" and "Akhwat". Human staff (moderator, pembimbing) read everything and must be present before anyone can chat.
+
+### No-leak rules (replace earlier behaviour)
+
+1. `POST /api/niat` never says whether it matched. Response is always `{ niat }` (no `matched`, no `match`).
+2. `GET /api/me`: `niat` entries have no `status` field; drop `matches`. `limits.active` counts every non-withdrawn niat (active or matched), so it does not change when a match happens.
+3. `DELETE /api/niat/:id` works for active and matched niat alike and always returns `{ ok: true }` (matched ones become `withdrawn` and disappear from the list; the room is unaffected). Add `'withdrawn'` to the niat status check (migration 0002 must rebuild the table or relax the CHECK; SQLite cannot alter a CHECK in place).
+4. `GET /api/invite/:token` is `valid: true` while the niat is not withdrawn (active or matched).
+5. A room is invisible to its two members until at least one staff member has joined it. Before that, `GET /api/me` shows nothing new.
+
+### Data (migration 0002)
+
+```sql
+ALTER TABLE users ADD COLUMN staff_role TEXT;           -- NULL | 'moderator' | 'pembimbing'
+ALTER TABLE users ADD COLUMN demo_group TEXT;           -- demo batch id; NULL for real users
+rooms(id TEXT PRIMARY KEY, match_id TEXT UNIQUE NOT NULL, status TEXT NOT NULL CHECK (status IN ('waiting','open','closed')), is_demo INTEGER NOT NULL DEFAULT 0, demo_group TEXT, created_at TEXT NOT NULL, opened_at TEXT, closed_at TEXT, closed_reason TEXT)
+room_members(room_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('ikhwan','akhwat','moderator','pembimbing')), accepted_rules_at TEXT, joined_at TEXT NOT NULL, PRIMARY KEY (room_id, user_id))
+messages(id TEXT PRIMARY KEY, room_id TEXT NOT NULL, user_id TEXT NOT NULL, role TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('chat','warning','system')), body TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)
+```
+
+On a mutual match (same rule as before: genders differ, no block): insert `matches`, set both niat `matched`, insert a `rooms` row (`waiting`; copy `is_demo`/`demo_group` from the users) and two `room_members` rows with role = each user's gender.
+
+Staff are real users with `staff_role` set (by hand with SQL for now). **Isolation:** demo staff (`demo_group` not NULL) only ever see rooms with the same `demo_group`; real staff only see rooms with `is_demo = 0`.
+
+### Member API
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/me` | adds `user.staffRole` and `rooms: [{ id, status, myRole, rulesAccepted, lastMessageAt }]` for rooms the user is a member of AND that some staff has joined (status `open` or `closed`). |
+| GET | `/api/rooms/:id` | member or staff of the room only (else 404). `{ room: { id, status, closedReason }, me: { role, rulesAccepted }, participants: [{ role, label }], messages: [{ id, role, label, kind, body, mine, createdAt }] }`. Labels for members: `"Ikhwan"`, `"Akhwat"`; staff label = `"<Moderator|Pembimbing> · <name>"`. Members never receive names or phones of the other member. Hidden messages come back with `body: ""` and `hidden: true`. Last 300 messages, oldest first. A member of a room that no staff has joined gets 404. |
+| POST | `/api/rooms/:id/accept` | member accepts the adab rules; sets `accepted_rules_at`. |
+| POST | `/api/rooms/:id/messages` | `{ body }` 1 to 1000 chars trimmed. Members: room must be `open` and the member must have accepted the rules (400 `rules_required`, 409 `room_not_open`). Staff of the room may always post while not closed. Returns the message. |
+
+### Staff API (requires `staff_role`; 403 `forbidden` otherwise)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/staff/rooms` | rooms visible to this staff (isolation above), waiting first then by last activity: `[{ id, status, createdAt, openedAt, members: [{ role, name, phone }], staff: [{ role, name }], messageCount, lastMessageAt }]`. Staff DO see real names and phones. |
+| POST | `/api/staff/rooms/:id/join` | `{ role: 'moderator'|'pembimbing' }` (default the user's staff_role). Adds a room_members row; if the room was `waiting` it becomes `open` and a `system` message "room opened" is added. Idempotent. |
+| GET | `/api/rooms/:id` | same endpoint as members, but staff additionally get `participants[].name` and `phone` for the two members. |
+| POST | `/api/staff/rooms/:id/warn` | `{ body }` → a `warning` message from this staff. |
+| POST | `/api/staff/messages/:id/hide` | sets `hidden = 1`. |
+| POST | `/api/staff/rooms/:id/close` | `{ reason? }` → `closed`, `system` message. No more messages after closing. |
+
+### Demo
+
+`POST /api/demo/start` returns three personas sharing one fresh `demo_group`: Ahmad (ikhwan), Aisyah (akhwat), and "Moderator Demo" (`staff_role = 'moderator'`, gender NULL, phone `6200` + 9 digits). The demo moderator sees only that group's rooms.
+
+### Backend notes (v2)
+
+- `POST /api/rooms/:id/messages` and `/warn` return the message object itself (`{ id, role, label, kind, body, hidden, mine, createdAt }`). `join` returns `{ ok, room: { id, status } }`; `accept`, `close`, `hide` return `{ ok: true }`. `GET /api/staff/rooms` returns `{ rooms: [...] }`.
+- A staff user passing isolation may `GET /api/rooms/:id` without joining; posting and warning require having joined (403 `forbidden` otherwise). Out-of-isolation rooms are 404 for staff.
+- Staff see hidden message bodies (with `hidden: true`); members get `body: ""`.
+- Room `participants` for members: the two members plus joined staff, labels only. System messages have label `Sistem`.
+- Deleting an active niat removes the row; deleting a matched one sets `withdrawn`. A withdrawn number can be re-added (the withdrawn row is dropped first); it creates no new room.
+- Migration 0002 does not backfill rooms for v1 matches; `matches` rows from v1 have no room.
+- Extra codes: `invalid_role`, `invalid_reason` (400).
