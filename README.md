@@ -42,7 +42,7 @@ Open the app and tap **Try the demo**. It creates three fresh test accounts: Ahm
 - WhatsApp reverse OTP through an existing WhatsApp inbox service
 - Claude Code (AI coding assistant)
 
-Built during the [BuildGood Ramadan Global Buildathon](https://build.launchgood.com), 7 to 13 December 2026, Moonshot track.
+Built during the [BuildGood Ramadan Global Buildathon](https://build.launchgood.com), 7 to 13 December 2026, Moonshot track. Daily progress: [BUILD_LOG.md](BUILD_LOG.md).
 
 ## Develop
 
