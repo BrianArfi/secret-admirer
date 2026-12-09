@@ -29,3 +29,17 @@ The buildathon opened. Nothing was committed on day 1, so the history of this re
 - In halal matchmaking the risky moment is not the "no", it is the "yes". When two people find out it is mutual, what they need is a safe room with a guide, not a name.
 
 **Next.** Onboard a real moderator and mentor, read the interview answers, write "the Ramadan need" and "who it's for", and record the demo video (4 minutes at most).
+
+## Day 3, Wednesday 9 December
+
+**Submission notes.** Wrote how judges get in (no login, tap "Try the demo"), the Ramadan need and who it's for, and saved them in the portal draft. Six of the seven essentials are done; the demo video is the last one.
+
+**Interviews.** Of the five members who got the three questions, two answered, two asked not to be messaged again, and one has not replied yet. Two "stop" replies out of five is a reminder that even a polite question about marriage is personal.
+
+**Found while scripting the demo video.** Walking through the live flow step by step showed a gap in the promise "the app never says who": if you saved only one name and a taaruf room appears, you can work out who it is. With two or three saved names it stays ambiguous. The demo now saves two names so the point is shown honestly, and the one-name case is an open design question.
+
+**What I learned.**
+
+- Recording your own demo is a test. Reading the screens in order, as a stranger would, found a gap that clicking around did not.
+
+**Next.** Storyboard approval, then record the real app flow with voice-over for the demo video (under 2 minutes).
