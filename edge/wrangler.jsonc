@@ -1,0 +1,12 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  // Runs in the Cloudflare account that holds the brianarfi.com zone and forwards every request
+  // to the app Worker (secret-admirer) on workers.dev. See src/lib.rs.
+  "name": "secretadmirer-edge",
+  "main": "build/worker/shim.mjs",
+  "compatibility_date": "2026-12-03",
+  "routes": [{ "pattern": "secretadmirer.brianarfi.com", "custom_domain": true }],
+  "workers_dev": false,
+  "build": { "command": "worker-build --release" },
+  "observability": { "enabled": true }
+}

@@ -44,11 +44,19 @@ fn opt(x: &Option<String>) -> JsValue {
     }
 }
 
-async fn first<T: for<'de> Deserialize<'de>>(db: &D1Database, sql: &str, args: &[JsValue]) -> Result<Option<T>> {
+async fn first<T: for<'de> Deserialize<'de>>(
+    db: &D1Database,
+    sql: &str,
+    args: &[JsValue],
+) -> Result<Option<T>> {
     db.prepare(sql).bind(args)?.first::<T>(None).await
 }
 
-async fn all<T: for<'de> Deserialize<'de>>(db: &D1Database, sql: &str, args: &[JsValue]) -> Result<Vec<T>> {
+async fn all<T: for<'de> Deserialize<'de>>(
+    db: &D1Database,
+    sql: &str,
+    args: &[JsValue],
+) -> Result<Vec<T>> {
     db.prepare(sql).bind(args)?.all().await?.results::<T>()
 }
 
@@ -117,17 +125,26 @@ async fn route(req: &mut Request, env: &Env, ctx: &Context) -> Api {
     match (segs.as_slice(), &method) {
         (["api", "auth", "start"], Method::Post) => auth_start(&db).await,
         (["api", "auth", "status"], Method::Get) => {
-            let pid = url.query_pairs().find(|(k, _)| k == "pendingId").map(|(_, v)| v.to_string()).unwrap_or_default();
+            let pid = url
+                .query_pairs()
+                .find(|(k, _)| k == "pendingId")
+                .map(|(_, v)| v.to_string())
+                .unwrap_or_default();
             auth_status(&db, &pid).await
         }
         (["api", "auth", "logout"], Method::Post) => {
             let token = bearer(req).ok_or(err(401, "unauthorized"))?;
             let _ = auth(&db, req).await?;
-            run(&db, "DELETE FROM sessions WHERE token_hash = ?", &[s(&sha256_hex(&token))]).await?;
+            run(
+                &db,
+                "DELETE FROM sessions WHERE token_hash = ?",
+                &[s(&sha256_hex(&token))],
+            )
+            .await?;
             json_resp(200, json!({ "ok": true }))
         }
         (["api", "internal", "wa-inbound"], Method::Post) => wa_inbound(req, env, &db).await,
-        (["api", "demo", "start"], Method::Post) => demo_start(req, &db).await,
+        (["api", "demo", "start"], Method::Post) => demo_start(req, env, &db).await,
         (["api", "me"], Method::Get) => {
             let u = auth(&db, req).await?;
             me_get(&db, &u).await
@@ -190,14 +207,26 @@ async fn route(req: &mut Request, env: &Env, ctx: &Context) -> Api {
             let u = auth(&db, req).await?;
             staff_hide(&db, &u, id).await
         }
-        (["api", "auth", "start"] | ["api", "auth", "status"] | ["api", "auth", "logout"]
-        | ["api", "internal", "wa-inbound"] | ["api", "demo", "start"] | ["api", "me"] | ["api", "proof"]
-        | ["api", "niat"] | ["api", "niat", _] | ["api", "block"] | ["api", "invite", _]
-        | ["api", "rooms", _] | ["api", "rooms", _, "accept"] | ["api", "rooms", _, "messages"]
-        | ["api", "staff", "rooms"] | ["api", "staff", "rooms", _, "join" | "warn" | "close"]
-        | ["api", "staff", "messages", _, "hide"], _) => {
-            Err(err(405, "method_not_allowed"))
-        }
+        (
+            ["api", "auth", "start"]
+            | ["api", "auth", "status"]
+            | ["api", "auth", "logout"]
+            | ["api", "internal", "wa-inbound"]
+            | ["api", "demo", "start"]
+            | ["api", "me"]
+            | ["api", "proof"]
+            | ["api", "niat"]
+            | ["api", "niat", _]
+            | ["api", "block"]
+            | ["api", "invite", _]
+            | ["api", "rooms", _]
+            | ["api", "rooms", _, "accept"]
+            | ["api", "rooms", _, "messages"]
+            | ["api", "staff", "rooms"]
+            | ["api", "staff", "rooms", _, "join" | "warn" | "close"]
+            | ["api", "staff", "messages", _, "hide"],
+            _,
+        ) => Err(err(405, "method_not_allowed")),
         _ => Err(err(404, "not_found")),
     }
 }
@@ -233,7 +262,12 @@ async fn new_session(db: &D1Database, user_id: &str) -> Result<String> {
     run(
         db,
         "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-        &[s(&sha256_hex(&token)), s(user_id), s(&now_iso()), s(&iso_in_days(SESSION_TTL_DAYS))],
+        &[
+            s(&sha256_hex(&token)),
+            s(user_id),
+            s(&now_iso()),
+            s(&iso_in_days(SESSION_TTL_DAYS)),
+        ],
     )
     .await?;
     Ok(token)
@@ -312,12 +346,19 @@ async fn auth_status(db: &D1Database, pending_id: &str) -> Api {
                 return json_resp(200, json!({ "status": "consumed" }));
             }
             let uid = v.user_id.ok_or(err(500, "internal"))?;
-            let user: Option<UserRow> =
-                first(db, &format!("SELECT {USER_COLS} FROM users WHERE id = ?"), &[s(&uid)]).await?;
+            let user: Option<UserRow> = first(
+                db,
+                &format!("SELECT {USER_COLS} FROM users WHERE id = ?"),
+                &[s(&uid)],
+            )
+            .await?;
             let user = user.ok_or(err(500, "internal"))?;
             let token = new_session(db, &uid).await?;
             let needs = user.name.is_none() || user.gender.is_none();
-            json_resp(200, json!({ "status": "verified", "token": token, "needsProfile": needs }))
+            json_resp(
+                200,
+                json!({ "status": "verified", "token": token, "needsProfile": needs }),
+            )
         }
         _ => json_resp(200, json!({ "status": "consumed" })),
     }
@@ -338,15 +379,24 @@ struct CodeRow {
 }
 
 async fn wa_inbound(req: &mut Request, env: &Env, db: &D1Database) -> Api {
-    let secret = env.secret("WA_INTERNAL_SECRET").map(|s| s.to_string()).unwrap_or_default();
-    let given = req.headers().get("x-internal-secret").ok().flatten().unwrap_or_default();
+    let secret = env
+        .secret("WA_INTERNAL_SECRET")
+        .map(|s| s.to_string())
+        .unwrap_or_default();
+    let given = req
+        .headers()
+        .get("x-internal-secret")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     // Compare even when the secret is unset; an empty secret never authenticates.
     if !constant_time_eq(&given, &secret) || secret.is_empty() {
         return Err(err(401, "unauthorized"));
     }
     let b: InboundBody = body(req).await?;
 
-    let respond = |r: InboundResult| json_resp(200, json!({ "result": r.as_str(), "reply": reply_for(r) }));
+    let respond =
+        |r: InboundResult| json_resp(200, json!({ "result": r.as_str(), "reply": reply_for(r) }));
 
     let Some(code) = extract_code(&b.text) else {
         return respond(InboundResult::UnknownCode);
@@ -368,8 +418,12 @@ async fn wa_inbound(req: &mut Request, env: &Env, db: &D1Database) -> Api {
     }
     let phone = normalize_phone(&b.sender_wa).ok_or(err(400, "invalid_phone"))?;
 
-    let existing: Option<UserRow> =
-        first(db, &format!("SELECT {USER_COLS} FROM users WHERE phone = ?"), &[s(&phone)]).await?;
+    let existing: Option<UserRow> = first(
+        db,
+        &format!("SELECT {USER_COLS} FROM users WHERE phone = ?"),
+        &[s(&phone)],
+    )
+    .await?;
     let user_id = match existing {
         Some(u) => u.id,
         None => {
@@ -381,8 +435,12 @@ async fn wa_inbound(req: &mut Request, env: &Env, db: &D1Database) -> Api {
             )
             .await?;
             // Re-read in case a concurrent insert won the race.
-            let u: Option<UserRow> =
-                first(db, &format!("SELECT {USER_COLS} FROM users WHERE phone = ?"), &[s(&phone)]).await?;
+            let u: Option<UserRow> = first(
+                db,
+                &format!("SELECT {USER_COLS} FROM users WHERE phone = ?"),
+                &[s(&phone)],
+            )
+            .await?;
             u.ok_or(err(500, "internal"))?.id
         }
     };
@@ -400,12 +458,45 @@ async fn wa_inbound(req: &mut Request, env: &Env, db: &D1Database) -> Api {
 
 // ---------- demo ----------
 
-async fn demo_start(req: &Request, db: &D1Database) -> Api {
-    let ip = req.headers().get("CF-Connecting-IP").ok().flatten().unwrap_or_else(|| "local".into());
+/// The visitor's IP. Requests through the secretadmirer.brianarfi.com edge Worker reach this Worker
+/// from a Cloudflare address, so the edge passes the visitor's IP along with a shared secret, and
+/// that header is trusted only when the secret matches.
+fn client_ip(req: &Request, env: &Env) -> String {
+    let h = req.headers();
+    let expected = env
+        .secret("EDGE_SECRET")
+        .map(|v| v.to_string())
+        .unwrap_or_default();
+    if !expected.is_empty() {
+        let given = h.get("X-SA-Edge").ok().flatten().unwrap_or_default();
+        if same_secret(&given, &expected) {
+            if let Some(ip) = h
+                .get("X-SA-Client-IP")
+                .ok()
+                .flatten()
+                .filter(|v| !v.is_empty())
+            {
+                return ip;
+            }
+        }
+    }
+    h.get("CF-Connecting-IP")
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| "local".into())
+}
+
+async fn demo_start(req: &Request, env: &Env, db: &D1Database) -> Api {
+    let ip = client_ip(req, env);
     let key = format!("demo:{}", &sha256_hex(&ip)[..16]);
     let now = now_iso();
     let window = now[..13].to_string(); // YYYY-MM-DDTHH
-    let _ = run(db, "DELETE FROM rate_limits WHERE window < ?", &[s(&window)]).await;
+    let _ = run(
+        db,
+        "DELETE FROM rate_limits WHERE window < ?",
+        &[s(&window)],
+    )
+    .await;
     #[derive(Deserialize)]
     struct Cnt {
         count: i64,
@@ -430,7 +521,13 @@ async fn demo_start(req: &Request, db: &D1Database) -> Api {
     ] {
         let mut digits = [0u8; 9];
         random_bytes(&mut digits);
-        let phone = format!("6200{}", digits.iter().map(|d| (d % 10).to_string()).collect::<String>());
+        let phone = format!(
+            "6200{}",
+            digits
+                .iter()
+                .map(|d| (d % 10).to_string())
+                .collect::<String>()
+        );
         let id = random_hex(16);
         run(
             db,
@@ -461,7 +558,11 @@ const ALERT_TEXT: &str = "Ruang taaruf baru menunggu moderator di Secret Admirer
 
 /// Fire-and-forget Telegram alert. Never logs the token, chat id or URL.
 async fn notify_moderators(env: &Env) {
-    let token = env.secret("TG_BOT_TOKEN").map(|v| v.to_string()).ok().filter(|v| !v.is_empty());
+    let token = env
+        .secret("TG_BOT_TOKEN")
+        .map(|v| v.to_string())
+        .ok()
+        .filter(|v| !v.is_empty());
     let chat = env
         .secret("TG_CHAT_ID")
         .map(|v| v.to_string())
@@ -477,8 +578,13 @@ async fn notify_moderators(env: &Env) {
         let h = Headers::new();
         h.set("Content-Type", "application/json")?;
         let mut init = RequestInit::new();
-        init.with_method(Method::Post).with_headers(h).with_body(Some(s(&payload.to_string())));
-        let r = Request::new_with_init(&format!("https://api.telegram.org/bot{token}/sendMessage"), &init)?;
+        init.with_method(Method::Post)
+            .with_headers(h)
+            .with_body(Some(s(&payload.to_string())));
+        let r = Request::new_with_init(
+            &format!("https://api.telegram.org/bot{token}/sendMessage"),
+            &init,
+        )?;
         Fetch::Request(r).send().await
     }
     .await;
@@ -496,10 +602,13 @@ const TLN_CACHE_KEY: &str = "https://cache.internal/tln-proof";
 async fn tln_fetch_live() -> Option<TlnProof> {
     let h = Headers::new();
     h.set("apikey", TLN_PUBLISHABLE_KEY).ok()?;
-    h.set("Authorization", &format!("Bearer {TLN_PUBLISHABLE_KEY}")).ok()?;
+    h.set("Authorization", &format!("Bearer {TLN_PUBLISHABLE_KEY}"))
+        .ok()?;
     h.set("Content-Type", "application/json").ok()?;
     let mut init = RequestInit::new();
-    init.with_method(Method::Post).with_headers(h).with_body(Some(s("{}")));
+    init.with_method(Method::Post)
+        .with_headers(h)
+        .with_body(Some(s("{}")));
     let r = Request::new_with_init(TLN_STATS_URL, &init).ok()?;
     let call = async {
         let mut resp = Fetch::Request(r).send().await.ok()?;
@@ -551,9 +660,14 @@ async fn proof_get(db: &D1Database) -> Api {
         &[],
     )
     .await?;
-    let members: Option<Cnt> =
-        first(db, "SELECT COUNT(*) AS c FROM users WHERE is_demo = 0 AND name IS NOT NULL", &[]).await?;
-    let rooms: Option<Cnt> = first(db, "SELECT COUNT(*) AS c FROM rooms WHERE is_demo = 0", &[]).await?;
+    let members: Option<Cnt> = first(
+        db,
+        "SELECT COUNT(*) AS c FROM users WHERE is_demo = 0 AND name IS NOT NULL",
+        &[],
+    )
+    .await?;
+    let rooms: Option<Cnt> =
+        first(db, "SELECT COUNT(*) AS c FROM rooms WHERE is_demo = 0", &[]).await?;
     let n = |c: Option<Cnt>| c.map(|c| c.c).unwrap_or(0);
     let mut resp = json_resp(
         200,
@@ -563,7 +677,9 @@ async fn proof_get(db: &D1Database) -> Api {
             "sa": { "saves": n(saves), "members": n(members), "rooms": n(rooms) },
         }),
     )?;
-    resp.headers_mut().set("Cache-Control", "public, max-age=300").map_err(worker::Error::from)?;
+    resp.headers_mut()
+        .set("Cache-Control", "public, max-age=300")
+        .map_err(worker::Error::from)?;
     Ok(resp)
 }
 
@@ -628,7 +744,12 @@ async fn me_put(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
     if !is_gender(&b.gender) {
         return Err(err(400, "invalid_gender"));
     }
-    run(db, "UPDATE users SET name = ?, gender = ? WHERE id = ?", &[s(&name), s(&b.gender), s(&u.id)]).await?;
+    run(
+        db,
+        "UPDATE users SET name = ?, gender = ? WHERE id = ?",
+        &[s(&name), s(&b.gender), s(&u.id)],
+    )
+    .await?;
     let updated = UserRow {
         id: u.id.clone(),
         phone: u.phone.clone(),
@@ -663,7 +784,13 @@ struct Cnt {
     c: i64,
 }
 
-async fn niat_add(req: &mut Request, env: &Env, ctx: &Context, db: &D1Database, u: &UserRow) -> Api {
+async fn niat_add(
+    req: &mut Request,
+    env: &Env,
+    ctx: &Context,
+    db: &D1Database,
+    u: &UserRow,
+) -> Api {
     let res = niat_add_inner(req, env, ctx, db, u).await;
     // Timing mask: every success path takes a random 150 to 450 ms so latency never hints at a match.
     if res.is_ok() {
@@ -674,7 +801,13 @@ async fn niat_add(req: &mut Request, env: &Env, ctx: &Context, db: &D1Database, 
     res
 }
 
-async fn niat_add_inner(req: &mut Request, env: &Env, ctx: &Context, db: &D1Database, u: &UserRow) -> Api {
+async fn niat_add_inner(
+    req: &mut Request,
+    env: &Env,
+    ctx: &Context,
+    db: &D1Database,
+    u: &UserRow,
+) -> Api {
     let b: NiatBody = body(req).await?;
     if u.name.is_none() || u.gender.is_none() {
         return Err(err(400, "profile_required"));
@@ -694,7 +827,12 @@ async fn niat_add_inner(req: &mut Request, env: &Env, ctx: &Context, db: &D1Data
         return Err(err(409, "duplicate"));
     }
     // A withdrawn row would collide with UNIQUE(from_user, to_phone); drop it so the number can be re-added.
-    run(db, "DELETE FROM niat WHERE from_user = ? AND to_phone = ? AND status = 'withdrawn'", &[s(&u.id), s(&phone)]).await?;
+    run(
+        db,
+        "DELETE FROM niat WHERE from_user = ? AND to_phone = ? AND status = 'withdrawn'",
+        &[s(&u.id), s(&phone)],
+    )
+    .await?;
 
     let id = random_hex(16);
     let invite = random_hex(16);
@@ -705,7 +843,15 @@ async fn niat_add_inner(req: &mut Request, env: &Env, ctx: &Context, db: &D1Data
         "INSERT INTO niat (id, from_user, to_phone, label, status, invite_token, created_at) \
          SELECT ?1, ?2, ?3, ?4, 'active', ?5, ?6 \
          WHERE (SELECT COUNT(*) FROM niat WHERE from_user = ?2 AND status != 'withdrawn') < ?7",
-        &[s(&id), s(&u.id), s(&phone), opt(&label), s(&invite), s(&created), JsValue::from_f64(MAX_ACTIVE as f64)],
+        &[
+            s(&id),
+            s(&u.id),
+            s(&phone),
+            opt(&label),
+            s(&invite),
+            s(&created),
+            JsValue::from_f64(MAX_ACTIVE as f64),
+        ],
     )
     .await;
     match ins {
@@ -747,7 +893,11 @@ async fn niat_add_inner(req: &mut Request, env: &Env, ctx: &Context, db: &D1Data
             let at = now_iso();
             let (ua, ub) = (u.id.as_str(), o.user_id.as_str());
             let room_demo = (u.is_demo != 0 || o.is_demo != 0) as i64 as f64;
-            let group = if u.demo_group.is_some() { u.demo_group.clone() } else { o.demo_group.clone() };
+            let group = if u.demo_group.is_some() {
+                u.demo_group.clone()
+            } else {
+                o.demo_group.clone()
+            };
             let my_role = u.gender.clone().unwrap_or_default();
             let other_role = o.gender.clone().unwrap_or_default();
             db.batch(vec![
@@ -778,15 +928,24 @@ async fn niat_delete(db: &D1Database, u: &UserRow, id: &str) -> Api {
     struct St {
         status: String,
     }
-    let row: Option<St> =
-        first(db, "SELECT status FROM niat WHERE id = ? AND from_user = ?", &[s(id), s(&u.id)]).await?;
+    let row: Option<St> = first(
+        db,
+        "SELECT status FROM niat WHERE id = ? AND from_user = ?",
+        &[s(id), s(&u.id)],
+    )
+    .await?;
     let Some(row) = row else {
         return Err(err(404, "not_found"));
     };
     // Same answer for active and matched; matched rows are kept as 'withdrawn' (the room is unaffected).
     match row.status.as_str() {
         "active" => {
-            run(db, "DELETE FROM niat WHERE id = ? AND from_user = ? AND status = 'active'", &[s(id), s(&u.id)]).await?;
+            run(
+                db,
+                "DELETE FROM niat WHERE id = ? AND from_user = ? AND status = 'active'",
+                &[s(id), s(&u.id)],
+            )
+            .await?;
         }
         "matched" => {
             run(db, "UPDATE niat SET status = 'withdrawn' WHERE id = ? AND from_user = ? AND status = 'matched'", &[s(id), s(&u.id)]).await?;
@@ -855,7 +1014,11 @@ struct MemberRow {
 }
 
 /// Resolve what the caller may do in a room; 404 when they are not a participant.
-async fn room_access(db: &D1Database, u: &UserRow, id: &str) -> std::result::Result<Access, ApiError> {
+async fn room_access(
+    db: &D1Database,
+    u: &UserRow,
+    id: &str,
+) -> std::result::Result<Access, ApiError> {
     let room = load_room(db, id).await?;
     let mine: Option<MemberRow> = first(
         db,
@@ -864,12 +1027,22 @@ async fn room_access(db: &D1Database, u: &UserRow, id: &str) -> std::result::Res
     )
     .await?;
     if let Some(sr) = &u.staff_role {
-        if !staff_can_see_room(u.demo_group.as_deref(), room.is_demo != 0, room.demo_group.as_deref()) {
+        if !staff_can_see_room(
+            u.demo_group.as_deref(),
+            room.is_demo != 0,
+            room.demo_group.as_deref(),
+        ) {
             return Err(err(404, "not_found"));
         }
         let joined = mine.is_some();
         let role = mine.map(|m| m.role).unwrap_or_else(|| sr.clone());
-        return Ok(Access { room, role, staff: true, rules_accepted: true, joined });
+        return Ok(Access {
+            room,
+            role,
+            staff: true,
+            rules_accepted: true,
+            joined,
+        });
     }
     let m = mine.ok_or(err(404, "not_found"))?;
     if is_staff_role(&m.role) {
@@ -884,7 +1057,13 @@ async fn room_access(db: &D1Database, u: &UserRow, id: &str) -> std::result::Res
     if !room_visible_to_member(staff_joined.is_some()) {
         return Err(err(404, "not_found"));
     }
-    Ok(Access { room, role: m.role, staff: false, rules_accepted: m.accepted_rules_at.is_some(), joined: true })
+    Ok(Access {
+        room,
+        role: m.role,
+        staff: false,
+        rules_accepted: m.accepted_rules_at.is_some(),
+        joined: true,
+    })
 }
 
 #[derive(Deserialize)]
@@ -938,7 +1117,11 @@ async fn room_get(db: &D1Database, u: &UserRow, id: &str) -> Api {
         .iter()
         .map(|p| {
             let staff_p = is_staff_role(&p.role);
-            let label = if staff_p { staff_label(&p.role, p.name.as_deref()) } else { member_label(&p.role).to_string() };
+            let label = if staff_p {
+                staff_label(&p.role, p.name.as_deref())
+            } else {
+                member_label(&p.role).to_string()
+            };
             if a.staff {
                 json!({ "role": p.role, "label": label, "name": p.name, "phone": p.phone })
             } else {
@@ -985,7 +1168,14 @@ struct BodyOnly {
 }
 
 /// Insert a message and return it in API shape.
-async fn insert_message(db: &D1Database, u: &UserRow, room_id: &str, role: &str, kind: &str, body: &str) -> Api {
+async fn insert_message(
+    db: &D1Database,
+    u: &UserRow,
+    room_id: &str,
+    role: &str,
+    kind: &str,
+    body: &str,
+) -> Api {
     let id = random_hex(16);
     let at = now_iso();
     run(
@@ -1075,8 +1265,14 @@ async fn staff_rooms(db: &D1Database, u: &UserRow) -> Api {
         let wa = a.status != "waiting";
         let wb = b.status != "waiting";
         wa.cmp(&wb).then_with(|| {
-            let ka = a.last_message_at.clone().unwrap_or_else(|| a.created_at.clone());
-            let kb = b.last_message_at.clone().unwrap_or_else(|| b.created_at.clone());
+            let ka = a
+                .last_message_at
+                .clone()
+                .unwrap_or_else(|| a.created_at.clone());
+            let kb = b
+                .last_message_at
+                .clone()
+                .unwrap_or_else(|| b.created_at.clone());
             kb.cmp(&ka)
         })
     });
@@ -1138,7 +1334,10 @@ async fn staff_join(req: &mut Request, db: &D1Database, u: &UserRow, id: &str) -
         )
         .await?;
     }
-    json_resp(200, json!({ "ok": true, "room": { "id": id, "status": status } }))
+    json_resp(
+        200,
+        json!({ "ok": true, "room": { "id": id, "status": status } }),
+    )
 }
 
 async fn staff_warn(req: &mut Request, db: &D1Database, u: &UserRow, id: &str) -> Api {
@@ -1164,7 +1363,8 @@ async fn staff_close(req: &mut Request, db: &D1Database, u: &UserRow, id: &str) 
     let own = require_staff(u)?.to_string();
     let a = room_access(db, u, id).await?;
     let b: Option<CloseBody> = req.json::<CloseBody>().await.ok();
-    let reason = validate_reason(b.as_ref().and_then(|b| b.reason.as_deref())).map_err(|_| err(400, "invalid_reason"))?;
+    let reason = validate_reason(b.as_ref().and_then(|b| b.reason.as_deref()))
+        .map_err(|_| err(400, "invalid_reason"))?;
     if a.room.status != "closed" {
         let now = now_iso();
         run(
@@ -1195,9 +1395,19 @@ async fn staff_hide(db: &D1Database, u: &UserRow, msg_id: &str) -> Api {
     struct R {
         room_id: String,
     }
-    let m: Option<R> = first(db, "SELECT room_id FROM messages WHERE id = ?", &[s(msg_id)]).await?;
+    let m: Option<R> = first(
+        db,
+        "SELECT room_id FROM messages WHERE id = ?",
+        &[s(msg_id)],
+    )
+    .await?;
     let m = m.ok_or(err(404, "not_found"))?;
     room_access(db, u, &m.room_id).await?;
-    run(db, "UPDATE messages SET hidden = 1 WHERE id = ?", &[s(msg_id)]).await?;
+    run(
+        db,
+        "UPDATE messages SET hidden = 1 WHERE id = ?",
+        &[s(msg_id)],
+    )
+    .await?;
     json_resp(200, json!({ "ok": true }))
 }

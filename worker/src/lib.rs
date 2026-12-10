@@ -9,4 +9,3 @@ mod rt;
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     Ok(handlers::handle(req, env, ctx).await)
 }
-

@@ -53,7 +53,10 @@ pub fn extract_code(text: &str) -> Option<String> {
     for i in 0..=(up.len() - 9) {
         if up[i] == 'S' && up[i + 1] == 'A' && up[i + 2] == '-' {
             let tail = &up[i + 3..i + 9];
-            if tail.iter().all(|c| c.is_ascii() && CODE_ALPHABET.contains(&(*c as u8))) {
+            if tail
+                .iter()
+                .all(|c| c.is_ascii() && CODE_ALPHABET.contains(&(*c as u8)))
+            {
                 return Some(up[i..i + 9].iter().collect());
             }
         }
@@ -156,7 +159,11 @@ pub fn member_label(role: &str) -> &'static str {
 
 /// Label for a staff member: "Moderator · Name".
 pub fn staff_label(role: &str, name: Option<&str>) -> String {
-    let r = if role == "pembimbing" { "Pembimbing" } else { "Moderator" };
+    let r = if role == "pembimbing" {
+        "Pembimbing"
+    } else {
+        "Moderator"
+    };
     match name.map(str::trim) {
         Some(n) if !n.is_empty() => format!("{r} \u{b7} {n}"),
         _ => r.to_string(),
@@ -170,7 +177,11 @@ pub fn room_visible_to_member(staff_joined: bool) -> bool {
 
 /// Demo/staff isolation: demo staff see only rooms of their own demo group;
 /// real staff see only non-demo rooms.
-pub fn staff_can_see_room(staff_group: Option<&str>, room_is_demo: bool, room_group: Option<&str>) -> bool {
+pub fn staff_can_see_room(
+    staff_group: Option<&str>,
+    room_is_demo: bool,
+    room_group: Option<&str>,
+) -> bool {
     match staff_group {
         Some(g) => room_is_demo && room_group == Some(g),
         None => !room_is_demo,
@@ -178,9 +189,17 @@ pub fn staff_can_see_room(staff_group: Option<&str>, room_is_demo: bool, room_gr
 }
 
 /// Posting rule. Returns the error code (400 rules_required, 409 room_not_open).
-pub fn post_check(is_staff: bool, room_status: &str, rules_accepted: bool) -> Result<(), &'static str> {
+pub fn post_check(
+    is_staff: bool,
+    room_status: &str,
+    rules_accepted: bool,
+) -> Result<(), &'static str> {
     if is_staff {
-        return if room_status == "closed" { Err("room_not_open") } else { Ok(()) };
+        return if room_status == "closed" {
+            Err("room_not_open")
+        } else {
+            Ok(())
+        };
     }
     if room_status != "open" {
         return Err("room_not_open");
@@ -192,7 +211,12 @@ pub fn post_check(is_staff: bool, room_status: &str, rules_accepted: bool) -> Re
 }
 
 /// Snapshot used when the live TLN stats are unavailable or fail the sanity check.
-pub const TLN_SNAPSHOT: TlnProof = TlnProof { couples: 252, sessions: 21269, members: 60569, facilitators: 17 };
+pub const TLN_SNAPSHOT: TlnProof = TlnProof {
+    couples: 252,
+    sessions: 21269,
+    members: 60569,
+    facilitators: 17,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TlnProof {
@@ -222,22 +246,52 @@ pub fn mask_delay_ms(bytes: [u8; 4]) -> u32 {
     MASK_MIN_MS + u32::from_le_bytes(bytes) % (MASK_MAX_MS - MASK_MIN_MS + 1)
 }
 
+/// Compares two secrets without stopping at the first different byte.
+pub fn same_secret(given: &str, expected: &str) -> bool {
+    let (a, b) = (given.as_bytes(), expected.as_bytes());
+    if a.len() != b.len() || b.is_empty() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn phones() {
-        assert_eq!(normalize_phone("081234567890").as_deref(), Some("6281234567890"));
-        assert_eq!(normalize_phone("81234567890").as_deref(), Some("6281234567890"));
-        assert_eq!(normalize_phone("+62 812-3456-7890").as_deref(), Some("6281234567890"));
-        assert_eq!(normalize_phone("6281234567890@s.whatsapp.net").as_deref(), Some("6281234567890"));
-        assert_eq!(normalize_phone("6281234567890:12@s.whatsapp.net").as_deref(), Some("6281234567890"));
-        assert_eq!(normalize_phone("0062812345678").as_deref(), Some("62812345678"));
+        assert_eq!(
+            normalize_phone("081234567890").as_deref(),
+            Some("6281234567890")
+        );
+        assert_eq!(
+            normalize_phone("81234567890").as_deref(),
+            Some("6281234567890")
+        );
+        assert_eq!(
+            normalize_phone("+62 812-3456-7890").as_deref(),
+            Some("6281234567890")
+        );
+        assert_eq!(
+            normalize_phone("6281234567890@s.whatsapp.net").as_deref(),
+            Some("6281234567890")
+        );
+        assert_eq!(
+            normalize_phone("6281234567890:12@s.whatsapp.net").as_deref(),
+            Some("6281234567890")
+        );
+        assert_eq!(
+            normalize_phone("0062812345678").as_deref(),
+            Some("62812345678")
+        );
         assert_eq!(normalize_phone("123"), None);
         assert_eq!(normalize_phone("abc"), None);
         assert_eq!(normalize_phone("1234567890123456"), None);
-        assert_eq!(normalize_phone("620012345678").as_deref(), Some("620012345678"));
+        assert_eq!(
+            normalize_phone("620012345678").as_deref(),
+            Some("620012345678")
+        );
     }
 
     #[test]
@@ -253,7 +307,10 @@ mod tests {
     #[test]
     fn extract() {
         assert_eq!(extract_code("sa-abc234").as_deref(), Some("SA-ABC234"));
-        assert_eq!(extract_code("halo SA-ABC234 ya").as_deref(), Some("SA-ABC234"));
+        assert_eq!(
+            extract_code("halo SA-ABC234 ya").as_deref(),
+            Some("SA-ABC234")
+        );
         assert_eq!(extract_code("SA-ABC23"), None);
         assert_eq!(extract_code("SA-ABC0O1"), None);
         assert_eq!(extract_code("hello"), None);
@@ -296,7 +353,10 @@ mod tests {
     fn room_rules() {
         assert_eq!(member_label("ikhwan"), "Ikhwan");
         assert_eq!(member_label("akhwat"), "Akhwat");
-        assert_eq!(staff_label("moderator", Some("Sari")), "Moderator \u{b7} Sari");
+        assert_eq!(
+            staff_label("moderator", Some("Sari")),
+            "Moderator \u{b7} Sari"
+        );
         assert_eq!(staff_label("pembimbing", None), "Pembimbing");
         assert!(!room_visible_to_member(false));
         assert!(room_visible_to_member(true));
@@ -325,9 +385,19 @@ mod tests {
         let ok = serde_json::json!({"totalUsers":60569,"publishedCvs":4144,"totalRooms":21269,"completedRooms":5298,"successfulRooms":252,"activeFacilitators":17});
         assert_eq!(
             tln_proof_from_json(&ok),
-            Some(TlnProof { couples: 252, sessions: 21269, members: 60569, facilitators: 17 })
+            Some(TlnProof {
+                couples: 252,
+                sessions: 21269,
+                members: 60569,
+                facilitators: 17
+            })
         );
-        for k in ["successfulRooms", "totalRooms", "totalUsers", "activeFacilitators"] {
+        for k in [
+            "successfulRooms",
+            "totalRooms",
+            "totalUsers",
+            "activeFacilitators",
+        ] {
             let mut missing = ok.clone();
             missing.as_object_mut().unwrap().remove(k);
             assert_eq!(tln_proof_from_json(&missing), None);
@@ -354,5 +424,12 @@ mod tests {
         }
         assert_eq!(mask_delay_ms(301u32.to_le_bytes()), 150);
         assert_eq!(mask_delay_ms(300u32.to_le_bytes()), 450);
+    }
+    #[test]
+    fn same_secret_needs_exact_match() {
+        assert!(same_secret("abc123", "abc123"));
+        assert!(!same_secret("abc124", "abc123"));
+        assert!(!same_secret("abc12", "abc123"));
+        assert!(!same_secret("", ""));
     }
 }
