@@ -2,8 +2,8 @@
 
 A halal way to tell someone you already know that you would like to marry them. If it is mutual, the two of you meet in a taaruf room guided by a moderator. If it is not, nobody ever knows.
 
-Live: https://secret-admirer.brianarfi.workers.dev (installable as an app)
-Judges: https://secret-admirer.brianarfi.workers.dev/judges
+Live: https://secretadmirer.brianarfi.com (installable as an app)
+Judges: https://secretadmirer.brianarfi.com/judges
 
 Built by the team behind [Taaruf Lalu Nikah](https://taaruflalunikah.id): 252 couples married, 21,270 taaruf sessions and 60,000+ members. The landing page reads these numbers live from TLN's public stats.
 

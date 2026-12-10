@@ -20,7 +20,7 @@ impl InboundResult {
 }
 
 pub const REPLY_VERIFIED: &str =
-    "Alhamdulillah, nomor kamu sudah terverifikasi di Secret Admirer. Balik lagi ke aplikasinya untuk lanjut: https://secret-admirer.brianarfi.workers.dev";
+    "Alhamdulillah, nomor kamu sudah terverifikasi di Secret Admirer. Balik lagi ke aplikasinya untuk lanjut: https://secretadmirer.brianarfi.com";
 pub const REPLY_UNKNOWN_CODE: &str =
     "Kodenya tidak cocok. Salin kode terbaru dari aplikasi Secret Admirer (format SA-XXXXXX), lalu kirim lagi.";
 pub const REPLY_EXPIRED: &str =

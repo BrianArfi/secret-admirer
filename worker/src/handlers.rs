@@ -554,7 +554,7 @@ struct MeRoomRow {
     last_message_at: Option<String>,
 }
 
-const ALERT_TEXT: &str = "Ruang taaruf baru menunggu moderator di Secret Admirer. Buka: https://secret-admirer.brianarfi.workers.dev/#/staff";
+const ALERT_TEXT: &str = "Ruang taaruf baru menunggu moderator di Secret Admirer. Buka: https://secretadmirer.brianarfi.com/#/staff";
 
 /// Fire-and-forget Telegram alert. Never logs the token, chat id or URL.
 /// Values are trimmed: a secret piped in from a shell often carries a trailing newline,
