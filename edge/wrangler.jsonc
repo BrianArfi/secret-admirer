@@ -3,6 +3,8 @@
   // Runs in the Cloudflare account that holds the brianarfi.com zone and forwards every request
   // to the app Worker (secret-admirer) on workers.dev. See src/lib.rs.
   "name": "secretadmirer-edge",
+  // The account that owns the brianarfi.com zone, not the app's account.
+  "account_id": "9e9ed0f01bf8cd8a1319f17ee898163b",
   "main": "build/worker/shim.mjs",
   "compatibility_date": "2026-12-03",
   "routes": [{ "pattern": "secretadmirer.brianarfi.com", "custom_domain": true }],
