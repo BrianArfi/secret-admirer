@@ -43,3 +43,17 @@ The buildathon opened. Nothing was committed on day 1, so the history of this re
 - Recording your own demo is a test. Reading the screens in order, as a stranger would, found a gap that clicking around did not.
 
 **Next.** Storyboard approval, then record the real app flow with voice-over for the demo video (under 2 minutes).
+
+## Day 4, Thursday 10 December
+
+**Real launch, without demo accounts** ([afe6c54](https://github.com/BrianArfi/secret-admirer/commit/afe6c54)). The public app no longer has a "Try the demo" button, because everyone who opens it should be a real person trying it for real. Judges get their own sandbox at `/judges`, with test accounts that can only match each other. Also new: the landing page reads Taaruf Lalu Nikah's numbers live, the app installs as a PWA, after verifying you see how many people saved your number but never who, and a WhatsApp Status card lets you say you are on Secret Admirer without naming anyone. The Worker also adds a random delay when you save a name, so response time can never give a match away.
+
+**Own domain** ([d71490e](https://github.com/BrianArfi/secret-admirer/commit/d71490e), [33db7ae](https://github.com/BrianArfi/secret-admirer/commit/33db7ae)). The app now lives at https://secretadmirer.brianarfi.com. The brianarfi.com zone sits in a different Cloudflare account from the app, and Cloudflare attaches a custom domain only to a Worker in the same account. So a small Rust edge Worker in that account forwards every request to the app, with the visitor's IP behind a shared secret, which keeps rate limits per visitor instead of per edge. The old workers.dev address now sends people to the domain.
+
+**The first real sign-in failed, and it was mine.** Until today every sign-in had been a test. The first real one, from my own WhatsApp number, never arrived. The courier that reads codes sent to the official number ignores messages from our own numbers, a guard that stops two of our numbers from replying to each other forever, and my personal number is one of them. So I could not sign in to my own app. The fix lets through only a message that is exactly one Secret Admirer code, and the courier still never replies to our own numbers. The second attempt went through end to end, and my account is now the first moderator.
+
+**What I learned.**
+
+- A test account proves the code works, not that a real person can get in. The first real sign-in found a gap in a part of the system this repository does not even contain.
+
+**Next.** Record the demo video on the real domain (4 minutes at most), then submit.
