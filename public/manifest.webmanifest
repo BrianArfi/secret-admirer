@@ -1,0 +1,20 @@
+{
+  "name": "Secret Admirer",
+  "short_name": "Secret Admirer",
+  "description": "Simpan nomornya diam-diam. Kalau dia juga, kalian dipertemukan di ruang taaruf yang didampingi moderator.",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d0a17",
+  "theme_color": "#0d0a17",
+  "lang": "id",
+  "dir": "ltr",
+  "categories": ["lifestyle", "social"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

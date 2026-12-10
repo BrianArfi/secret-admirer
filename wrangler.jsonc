@@ -3,6 +3,10 @@
   "name": "secret-admirer",
   "main": "worker/build/worker/shim.mjs",
   "compatibility_date": "2026-12-03",
+  // secretadmirer.brianarfi.com is the public address; workers.dev stays on because the
+  // WhatsApp courier posts verification codes to it (the app redirects visitors to the domain).
+  "routes": [{ "pattern": "secretadmirer.brianarfi.com", "custom_domain": true }],
+  "workers_dev": true,
   "build": { "command": "cd worker && worker-build --release" },
   "assets": {
     "directory": "./dist",

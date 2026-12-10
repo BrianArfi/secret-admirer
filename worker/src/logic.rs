@@ -191,6 +191,37 @@ pub fn post_check(is_staff: bool, room_status: &str, rules_accepted: bool) -> Re
     Ok(())
 }
 
+/// Snapshot used when the live TLN stats are unavailable or fail the sanity check.
+pub const TLN_SNAPSHOT: TlnProof = TlnProof { couples: 252, sessions: 21269, members: 60569, facilitators: 17 };
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TlnProof {
+    pub couples: i64,
+    pub sessions: i64,
+    pub members: i64,
+    pub facilitators: i64,
+}
+
+/// Map the upstream `get_landing_stats_v2` JSON to proof numbers.
+/// Rejects any missing, non-integer, zero or negative value.
+pub fn tln_proof_from_json(v: &serde_json::Value) -> Option<TlnProof> {
+    let get = |k: &str| v.get(k).and_then(|x| x.as_i64()).filter(|n| *n > 0);
+    Some(TlnProof {
+        couples: get("successfulRooms")?,
+        sessions: get("totalRooms")?,
+        members: get("totalUsers")?,
+        facilitators: get("activeFacilitators")?,
+    })
+}
+
+pub const MASK_MIN_MS: u32 = 150;
+pub const MASK_MAX_MS: u32 = 450;
+
+/// Map 4 random bytes to a delay in `MASK_MIN_MS..=MASK_MAX_MS` (modulo bias is negligible for 32 bits).
+pub fn mask_delay_ms(bytes: [u8; 4]) -> u32 {
+    MASK_MIN_MS + u32::from_le_bytes(bytes) % (MASK_MAX_MS - MASK_MIN_MS + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,5 +318,41 @@ mod tests {
         assert_eq!(validate_reason(Some("")), Ok(None));
         assert!(validate_reason(Some(&"a".repeat(201))).is_err());
         assert!(is_staff_role("moderator") && !is_staff_role("admin"));
+    }
+
+    #[test]
+    fn tln_proof_mapping() {
+        let ok = serde_json::json!({"totalUsers":60569,"publishedCvs":4144,"totalRooms":21269,"completedRooms":5298,"successfulRooms":252,"activeFacilitators":17});
+        assert_eq!(
+            tln_proof_from_json(&ok),
+            Some(TlnProof { couples: 252, sessions: 21269, members: 60569, facilitators: 17 })
+        );
+        for k in ["successfulRooms", "totalRooms", "totalUsers", "activeFacilitators"] {
+            let mut missing = ok.clone();
+            missing.as_object_mut().unwrap().remove(k);
+            assert_eq!(tln_proof_from_json(&missing), None);
+            let mut zero = ok.clone();
+            zero[k] = serde_json::json!(0);
+            assert_eq!(tln_proof_from_json(&zero), None);
+            let mut neg = ok.clone();
+            neg[k] = serde_json::json!(-5);
+            assert_eq!(tln_proof_from_json(&neg), None);
+            let mut s = ok.clone();
+            s[k] = serde_json::json!("12");
+            assert_eq!(tln_proof_from_json(&s), None);
+        }
+        assert_eq!(tln_proof_from_json(&serde_json::json!({})), None);
+    }
+
+    #[test]
+    fn mask_delay_range() {
+        assert_eq!(mask_delay_ms([0, 0, 0, 0]), 150);
+        assert_eq!(mask_delay_ms([255, 255, 255, 255]) >= 150, true);
+        for n in 0..5000u32 {
+            let d = mask_delay_ms(n.wrapping_mul(2654435761).to_le_bytes());
+            assert!((150..=450).contains(&d));
+        }
+        assert_eq!(mask_delay_ms(301u32.to_le_bytes()), 150);
+        assert_eq!(mask_delay_ms(300u32.to_le_bytes()), 450);
     }
 }

@@ -19,7 +19,18 @@ export type RoomSummary = {
   rulesAccepted: boolean
   lastMessageAt: string | null
 }
-export type Me = { user: User; niat: Niat[]; rooms: RoomSummary[]; limits: { maxActive: number; active: number } }
+export type Me = {
+  user: User
+  niat: Niat[]
+  rooms: RoomSummary[]
+  limits: { maxActive: number; active: number }
+  /** How many other people saved my number. Never who. */
+  savedBy: number
+}
+export type Proof = {
+  tln: { couples: number; sessions: number; members: number; facilitators: number; live: boolean }
+  sa: { saves: number; members: number; rooms: number }
+}
 export type Persona = { token: string; name: string; gender: Gender | null; phone: string; staffRole?: StaffRole | null }
 export type Participant = { role: RoomRole; label: string; name?: string; phone?: string }
 export type Message = {
@@ -114,6 +125,7 @@ export const api = {
     ),
   startDemo: () => call<{ personas: Persona[] }>('POST', '/api/demo/start', undefined, false),
   me: () => call<Me>('GET', '/api/me'),
+  proof: () => call<Proof>('GET', '/api/proof', undefined, false),
   saveProfile: (name: string, gender: Gender) => call<User>('PUT', '/api/me', { name, gender }),
   addNiat: (phone: string, label: string) => call<{ niat: Niat }>('POST', '/api/niat', { phone, label: label || undefined }),
   removeNiat: (id: string) => call<{ ok: true }>('DELETE', `/api/niat/${enc(id)}`),

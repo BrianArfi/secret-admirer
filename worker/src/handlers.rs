@@ -97,8 +97,8 @@ impl NiatRow {
 const USER_COLS: &str = "id, phone, name, gender, is_demo, staff_role, demo_group";
 const NIAT_COLS: &str = "id, to_phone, label, status, invite_token, created_at";
 
-pub async fn handle(mut req: Request, env: Env) -> Response {
-    let res = route(&mut req, &env).await;
+pub async fn handle(mut req: Request, env: Env, ctx: Context) -> Response {
+    let res = route(&mut req, &env, &ctx).await;
     match res {
         Ok(r) => r,
         Err(e) => Response::from_json(&json!({ "error": e.code }))
@@ -107,7 +107,7 @@ pub async fn handle(mut req: Request, env: Env) -> Response {
     }
 }
 
-async fn route(req: &mut Request, env: &Env) -> Api {
+async fn route(req: &mut Request, env: &Env, ctx: &Context) -> Api {
     let url = req.url()?;
     let path = url.path().trim_end_matches('/').to_string();
     let method = req.method();
@@ -132,13 +132,14 @@ async fn route(req: &mut Request, env: &Env) -> Api {
             let u = auth(&db, req).await?;
             me_get(&db, &u).await
         }
+        (["api", "proof"], Method::Get) => proof_get(&db).await,
         (["api", "me"], Method::Put) => {
             let u = auth(&db, req).await?;
             me_put(req, &db, &u).await
         }
         (["api", "niat"], Method::Post) => {
             let u = auth(&db, req).await?;
-            niat_add(req, &db, &u).await
+            niat_add(req, env, ctx, &db, &u).await
         }
         (["api", "niat", id], Method::Delete) => {
             let u = auth(&db, req).await?;
@@ -190,7 +191,7 @@ async fn route(req: &mut Request, env: &Env) -> Api {
             staff_hide(&db, &u, id).await
         }
         (["api", "auth", "start"] | ["api", "auth", "status"] | ["api", "auth", "logout"]
-        | ["api", "internal", "wa-inbound"] | ["api", "demo", "start"] | ["api", "me"]
+        | ["api", "internal", "wa-inbound"] | ["api", "demo", "start"] | ["api", "me"] | ["api", "proof"]
         | ["api", "niat"] | ["api", "niat", _] | ["api", "block"] | ["api", "invite", _]
         | ["api", "rooms", _] | ["api", "rooms", _, "accept"] | ["api", "rooms", _, "messages"]
         | ["api", "staff", "rooms"] | ["api", "staff", "rooms", _, "join" | "warn" | "close"]
@@ -456,7 +457,127 @@ struct MeRoomRow {
     last_message_at: Option<String>,
 }
 
+const ALERT_TEXT: &str = "Ruang taaruf baru menunggu moderator di Secret Admirer. Buka: https://secretadmirer.brianarfi.com/#/staff";
+
+/// Fire-and-forget Telegram alert. Never logs the token, chat id or URL.
+async fn notify_moderators(env: &Env) {
+    let token = env.secret("TG_BOT_TOKEN").map(|v| v.to_string()).ok().filter(|v| !v.is_empty());
+    let chat = env
+        .secret("TG_CHAT_ID")
+        .map(|v| v.to_string())
+        .or_else(|_| env.var("TG_CHAT_ID").map(|v| v.to_string()))
+        .ok()
+        .filter(|v| !v.is_empty());
+    let (Some(token), Some(chat)) = (token, chat) else {
+        console_log!("moderator alert skipped: telegram not configured");
+        return;
+    };
+    let payload = json!({ "chat_id": chat, "text": ALERT_TEXT, "disable_web_page_preview": true });
+    let sent = async {
+        let h = Headers::new();
+        h.set("Content-Type", "application/json")?;
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post).with_headers(h).with_body(Some(s(&payload.to_string())));
+        let r = Request::new_with_init(&format!("https://api.telegram.org/bot{token}/sendMessage"), &init)?;
+        Fetch::Request(r).send().await
+    }
+    .await;
+    match sent {
+        Ok(r) if r.status_code() < 300 => {}
+        Ok(r) => console_log!("moderator alert failed: status {}", r.status_code()),
+        Err(_) => console_log!("moderator alert failed: request error"),
+    }
+}
+
+const TLN_STATS_URL: &str = "https://api.taaruflalunikah.id/rest/v1/rpc/get_landing_stats_v2";
+const TLN_PUBLISHABLE_KEY: &str = "sb_publishable_i0AQnIOKhFZ-luPUJ8-o1Q__ueY1fId";
+const TLN_CACHE_KEY: &str = "https://cache.internal/tln-proof";
+
+async fn tln_fetch_live() -> Option<TlnProof> {
+    let h = Headers::new();
+    h.set("apikey", TLN_PUBLISHABLE_KEY).ok()?;
+    h.set("Authorization", &format!("Bearer {TLN_PUBLISHABLE_KEY}")).ok()?;
+    h.set("Content-Type", "application/json").ok()?;
+    let mut init = RequestInit::new();
+    init.with_method(Method::Post).with_headers(h).with_body(Some(s("{}")));
+    let r = Request::new_with_init(TLN_STATS_URL, &init).ok()?;
+    let call = async {
+        let mut resp = Fetch::Request(r).send().await.ok()?;
+        if resp.status_code() != 200 {
+            return None;
+        }
+        let v: Value = resp.json().await.ok()?;
+        tln_proof_from_json(&v)
+    };
+    let timeout = Delay::from(std::time::Duration::from_secs(3));
+    futures_util::pin_mut!(call);
+    futures_util::pin_mut!(timeout);
+    match futures_util::future::select(call, timeout).await {
+        futures_util::future::Either::Left((res, _)) => res,
+        futures_util::future::Either::Right(_) => None,
+    }
+}
+
+/// Returns the proof numbers plus whether they are live (cached or fresh) rather than the snapshot.
+async fn tln_proof() -> (TlnProof, bool) {
+    let cache = Cache::default();
+    if let Ok(Some(mut hit)) = cache.get(TLN_CACHE_KEY, false).await {
+        if let Ok(v) = hit.json::<Value>().await {
+            if let Some(p) = tln_proof_from_json(&v) {
+                return (p, true);
+            }
+        }
+    }
+    match tln_fetch_live().await {
+        Some(p) => {
+            let body = json!({ "successfulRooms": p.couples, "totalRooms": p.sessions,
+                               "totalUsers": p.members, "activeFacilitators": p.facilitators });
+            if let Ok(mut resp) = Response::from_json(&body) {
+                let _ = resp.headers_mut().set("Cache-Control", "max-age=3600");
+                let _ = cache.put(TLN_CACHE_KEY, resp).await;
+            }
+            (p, true)
+        }
+        None => (TLN_SNAPSHOT, false),
+    }
+}
+
+async fn proof_get(db: &D1Database) -> Api {
+    let (tln, live) = tln_proof().await;
+    let saves: Option<Cnt> = first(
+        db,
+        "SELECT COUNT(*) AS c FROM niat n JOIN users f ON f.id = n.from_user \
+         WHERE n.status IN ('active','matched') AND f.is_demo = 0",
+        &[],
+    )
+    .await?;
+    let members: Option<Cnt> =
+        first(db, "SELECT COUNT(*) AS c FROM users WHERE is_demo = 0 AND name IS NOT NULL", &[]).await?;
+    let rooms: Option<Cnt> = first(db, "SELECT COUNT(*) AS c FROM rooms WHERE is_demo = 0", &[]).await?;
+    let n = |c: Option<Cnt>| c.map(|c| c.c).unwrap_or(0);
+    let mut resp = json_resp(
+        200,
+        json!({
+            "tln": { "couples": tln.couples, "sessions": tln.sessions, "members": tln.members,
+                     "facilitators": tln.facilitators, "live": live },
+            "sa": { "saves": n(saves), "members": n(members), "rooms": n(rooms) },
+        }),
+    )?;
+    resp.headers_mut().set("Cache-Control", "public, max-age=300").map_err(worker::Error::from)?;
+    Ok(resp)
+}
+
 async fn me_get(db: &D1Database, u: &UserRow) -> Api {
+    let saved: Option<Cnt> = first(
+        db,
+        "SELECT COUNT(*) AS c FROM niat n JOIN users f ON f.id = n.from_user \
+         WHERE n.to_phone = ?1 AND n.status IN ('active','matched') AND f.id != ?2 \
+         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.user_id = ?2 AND b.blocked_phone = f.phone) \
+         AND ((?3 = 0 AND f.is_demo = 0) OR (?3 != 0 AND f.is_demo != 0 AND f.demo_group IS ?4))",
+        &[s(&u.phone), s(&u.id), JsValue::from_f64(u.is_demo as f64), opt(&u.demo_group)],
+    )
+    .await?;
+    let saved_by = saved.map(|c| c.c).unwrap_or(0);
     let niat: Vec<NiatRow> = all(
         db,
         &format!("SELECT {NIAT_COLS} FROM niat WHERE from_user = ? AND status != 'withdrawn' ORDER BY created_at, id"),
@@ -490,6 +611,7 @@ async fn me_get(db: &D1Database, u: &UserRow) -> Api {
             "niat": niat.iter().map(NiatRow::to_json).collect::<Vec<_>>(),
             "rooms": rooms_json,
             "limits": { "maxActive": MAX_ACTIVE, "active": niat.len() },
+            "savedBy": saved_by,
         }),
     )
 }
@@ -541,7 +663,18 @@ struct Cnt {
     c: i64,
 }
 
-async fn niat_add(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
+async fn niat_add(req: &mut Request, env: &Env, ctx: &Context, db: &D1Database, u: &UserRow) -> Api {
+    let res = niat_add_inner(req, env, ctx, db, u).await;
+    // Timing mask: every success path takes a random 150 to 450 ms so latency never hints at a match.
+    if res.is_ok() {
+        let mut b = [0u8; 4];
+        random_bytes(&mut b);
+        Delay::from(std::time::Duration::from_millis(mask_delay_ms(b) as u64)).await;
+    }
+    res
+}
+
+async fn niat_add_inner(req: &mut Request, env: &Env, ctx: &Context, db: &D1Database, u: &UserRow) -> Api {
     let b: NiatBody = body(req).await?;
     if u.name.is_none() || u.gender.is_none() {
         return Err(err(400, "profile_required"));
@@ -631,6 +764,10 @@ async fn niat_add(req: &mut Request, db: &D1Database, u: &UserRow) -> Api {
             ])
             .await?;
             // No-leak: the response is identical whether or not a match happened.
+            if room_demo == 0.0 {
+                let env = env.clone();
+                ctx.wait_until(async move { notify_moderators(&env).await });
+            }
         }
     }
     json_resp(200, json!({ "niat": niat.to_json() }))

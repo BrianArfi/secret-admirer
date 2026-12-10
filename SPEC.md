@@ -159,3 +159,10 @@ Staff are real users with `staff_role` set (by hand with SQL for now). **Isolati
 - Deleting an active niat removes the row; deleting a matched one sets `withdrawn`. A withdrawn number can be re-added (the withdrawn row is dropped first); it creates no new room.
 - Migration 0002 does not backfill rooms for v1 matches; `matches` rows from v1 have no room.
 - Extra codes: `invalid_role`, `invalid_reason` (400).
+
+### v2.1 additions (10 Dec 2026)
+
+- `GET /api/me` adds `savedBy` (int): other users with an active/matched niat to my phone, excluding savers I blocked. Real users count real savers only; demo users count only their own `demo_group`.
+- `GET /api/proof` (public, `Cache-Control: public, max-age=300`): `{ tln: { couples, sessions, members, facilitators, live }, sa: { saves, members, rooms } }`. `tln` comes from TLN `get_landing_stats_v2` (Cache API, 1 h, 3 s timeout); on failure or a failed sanity check it falls back to a snapshot with `live: false`. `sa` counts real (non-demo) data only.
+- Timing mask: `POST /api/niat` sleeps a random 150 to 450 ms before every success response, so latency does not reveal a match. Bodies unchanged.
+- Moderator alert: a real (non-demo) room creation sends a fixed Telegram message via `ctx.wait_until` (off the response path). Secrets `TG_BOT_TOKEN`, `TG_CHAT_ID`; skipped silently when missing. The text carries no names, phones or ids.

@@ -1,8 +1,11 @@
 # Secret Admirer
 
-A halal way to tell someone you already know that you would like to marry them. If it is mutual, the two of you meet in a taaruf room guided by a moderator and a mentor. If it is not, nobody ever knows.
+A halal way to tell someone you already know that you would like to marry them. If it is mutual, the two of you meet in a taaruf room guided by a moderator. If it is not, nobody ever knows.
 
-Live: https://secret-admirer.brianarfi.workers.dev
+Live: https://secret-admirer.brianarfi.workers.dev (installable as an app)
+Judges: https://secret-admirer.brianarfi.workers.dev/judges
+
+Built by the team behind [Taaruf Lalu Nikah](https://taaruflalunikah.id): 252 couples married, 21,270 taaruf sessions and 60,000+ members. The landing page reads these numbers live from TLN's public stats.
 
 ## The Ramadan moment
 
@@ -14,7 +17,11 @@ Ramadan brings people back together. Iftar gatherings (bukber) reunite old class
 2. **Save up to 3 numbers, secretly.** People you already know and hope to marry. Nobody is told.
 3. **Mutual? A taaruf room opens.** The app never says which of your saved names it was: knowing who tends to lead to private chatting outside, which is exactly the khalwat this is meant to avoid. Instead a room is prepared inside the app. Inside it you appear only as "Ikhwan" and "Akhwat". Nothing can be written until a moderator or mentor has joined, and both of you first agree on the adab: taaruf towards marriage, no contact outside the room, no flirting, the guides read everything and may warn or close the room.
 
-If it is not mutual, nothing happens. No counts, no hints, no "someone likes you" notifications.
+If it is not mutual, nothing happens to the other person: no message, no hint, no notification.
+
+**How many, never who.** After verifying, you see how many people saved your number. You never see who. If one of them is someone you hoped for, the only way to find out is to save their number too.
+
+**WhatsApp Status card.** One tap makes an image for your Status: "Has someone quietly saved your number?" It names nobody, so posting it tells no one who it is for, and everyone who sees it can check their own number.
 
 **Anonymous invites.** You can share a link that says only "someone has a good intention towards you". It never says who. To stay anonymous, pass it on through someone you both trust, the way taaruf has always worked.
 
@@ -33,13 +40,14 @@ Matchmaking apps (including our own Taaruf Lalu Nikah) introduce strangers throu
 
 ## Try it (judges)
 
-Open the app and tap **Try the demo**. It creates three fresh test accounts: Ahmad, Aisyah and a Moderator, with a switcher at the top and a guide on screen. Save Aisyah's number as Ahmad, switch to Aisyah and save Ahmad's number (notice that nothing reveals the match), then switch to Moderator, open the room from the guide console, and switch back to Ahmad or Aisyah to agree on the adab and talk.
+The public app has no demo accounts: signing in needs a real WhatsApp number. For judges there is a sandbox at `/judges` (not linked from the landing page). Tap **Start the sandbox**. It creates three fresh test accounts: Ahmad, Aisyah and a Moderator, with a switcher at the top and a guide on screen. Save Aisyah's number as Ahmad, switch to Aisyah and save Ahmad's number (notice that nothing reveals the match), then switch to Moderator, open the room from the guide console, and switch back to Ahmad or Aisyah to agree on the adab and talk.
 
 ## Built with
 
 - React, Vite, TypeScript (frontend)
 - A Cloudflare Worker written in Rust (workers-rs) with Cloudflare D1
 - WhatsApp reverse OTP through an existing WhatsApp inbox service
+- Installable web app (manifest and service worker), Status card drawn on a canvas and shared with the Web Share API
 - Claude Code (AI coding assistant)
 
 Built during the [BuildGood Ramadan Global Buildathon](https://build.launchgood.com), 7 to 13 December 2026, Moonshot track. Daily progress: [BUILD_LOG.md](BUILD_LOG.md).
