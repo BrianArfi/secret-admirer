@@ -554,19 +554,22 @@ struct MeRoomRow {
     last_message_at: Option<String>,
 }
 
-const ALERT_TEXT: &str = "Ruang taaruf baru menunggu moderator di Secret Admirer. Buka: https://secretadmirer.brianarfi.com/#/staff";
+const ALERT_TEXT: &str = "Ruang taaruf baru menunggu moderator di Secret Admirer. Buka: https://secret-admirer.brianarfi.workers.dev/#/staff";
 
 /// Fire-and-forget Telegram alert. Never logs the token, chat id or URL.
+/// Values are trimmed: a secret piped in from a shell often carries a trailing newline,
+/// which would break the Telegram URL.
 async fn notify_moderators(env: &Env) {
     let token = env
         .secret("TG_BOT_TOKEN")
-        .map(|v| v.to_string())
+        .map(|v| v.to_string().trim().to_string())
         .ok()
         .filter(|v| !v.is_empty());
     let chat = env
         .secret("TG_CHAT_ID")
         .map(|v| v.to_string())
         .or_else(|_| env.var("TG_CHAT_ID").map(|v| v.to_string()))
+        .map(|v| v.trim().to_string())
         .ok()
         .filter(|v| !v.is_empty());
     let (Some(token), Some(chat)) = (token, chat) else {
