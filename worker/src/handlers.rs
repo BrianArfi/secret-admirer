@@ -105,8 +105,8 @@ impl NiatRow {
 const USER_COLS: &str = "id, phone, name, gender, is_demo, staff_role, demo_group";
 const NIAT_COLS: &str = "id, to_phone, label, status, invite_token, created_at";
 
-pub async fn handle(mut req: Request, env: Env, ctx: Context) -> Response {
-    let res = route(&mut req, &env, &ctx).await;
+pub async fn handle(mut req: Request, env: Env) -> Response {
+    let res = route(&mut req, &env).await;
     match res {
         Ok(r) => r,
         Err(e) => Response::from_json(&json!({ "error": e.code }))
@@ -115,7 +115,7 @@ pub async fn handle(mut req: Request, env: Env, ctx: Context) -> Response {
     }
 }
 
-async fn route(req: &mut Request, env: &Env, ctx: &Context) -> Api {
+async fn route(req: &mut Request, env: &Env) -> Api {
     let url = req.url()?;
     let path = url.path().trim_end_matches('/').to_string();
     let method = req.method();
@@ -144,6 +144,7 @@ async fn route(req: &mut Request, env: &Env, ctx: &Context) -> Api {
             json_resp(200, json!({ "ok": true }))
         }
         (["api", "internal", "wa-inbound"], Method::Post) => wa_inbound(req, env, &db).await,
+        (["api", "internal", "waiting-rooms"], Method::Get) => waiting_rooms(req, env, &db).await,
         (["api", "demo", "start"], Method::Post) => demo_start(req, env, &db).await,
         (["api", "me"], Method::Get) => {
             let u = auth(&db, req).await?;
@@ -156,7 +157,7 @@ async fn route(req: &mut Request, env: &Env, ctx: &Context) -> Api {
         }
         (["api", "niat"], Method::Post) => {
             let u = auth(&db, req).await?;
-            niat_add(req, env, ctx, &db, &u).await
+            niat_add(req, &db, &u).await
         }
         (["api", "niat", id], Method::Delete) => {
             let u = auth(&db, req).await?;
@@ -212,6 +213,7 @@ async fn route(req: &mut Request, env: &Env, ctx: &Context) -> Api {
             | ["api", "auth", "status"]
             | ["api", "auth", "logout"]
             | ["api", "internal", "wa-inbound"]
+            | ["api", "internal", "waiting-rooms"]
             | ["api", "demo", "start"]
             | ["api", "me"]
             | ["api", "proof"]
@@ -378,7 +380,8 @@ struct CodeRow {
     expires_at: String,
 }
 
-async fn wa_inbound(req: &mut Request, env: &Env, db: &D1Database) -> Api {
+/// Shared secret between this Worker and the WhatsApp courier.
+fn require_internal(req: &Request, env: &Env) -> std::result::Result<(), ApiError> {
     let secret = env
         .secret("WA_INTERNAL_SECRET")
         .map(|s| s.to_string())
@@ -393,6 +396,31 @@ async fn wa_inbound(req: &mut Request, env: &Env, db: &D1Database) -> Api {
     if !constant_time_eq(&given, &secret) || secret.is_empty() {
         return Err(err(401, "unauthorized"));
     }
+    Ok(())
+}
+
+/// Rooms between real users that no moderator or guide has joined yet. The courier polls
+/// this and messages the moderator on WhatsApp. Room ids only: no names or phones.
+async fn waiting_rooms(req: &Request, env: &Env, db: &D1Database) -> Api {
+    require_internal(req, env)?;
+    #[derive(Deserialize)]
+    struct Id {
+        id: String,
+    }
+    let rows: Vec<Id> = all(
+        db,
+        "SELECT r.id AS id FROM rooms r WHERE r.status = 'waiting' AND r.is_demo = 0 \
+         AND NOT EXISTS (SELECT 1 FROM room_members st WHERE st.room_id = r.id AND st.role IN ('moderator','pembimbing')) \
+         ORDER BY r.created_at LIMIT 50",
+        &[],
+    )
+    .await?;
+    let ids: Vec<String> = rows.into_iter().map(|r| r.id).collect();
+    json_resp(200, json!({ "rooms": ids }))
+}
+
+async fn wa_inbound(req: &mut Request, env: &Env, db: &D1Database) -> Api {
+    require_internal(req, env)?;
     let b: InboundBody = body(req).await?;
 
     let respond =
@@ -552,50 +580,6 @@ struct MeRoomRow {
     my_role: String,
     accepted_rules_at: Option<String>,
     last_message_at: Option<String>,
-}
-
-const ALERT_TEXT: &str = "Ruang taaruf baru menunggu moderator di Secret Admirer. Buka: https://secretadmirer.brianarfi.com/#/staff";
-
-/// Fire-and-forget Telegram alert. Never logs the token, chat id or URL.
-/// Values are trimmed: a secret piped in from a shell often carries a trailing newline,
-/// which would break the Telegram URL.
-async fn notify_moderators(env: &Env) {
-    let token = env
-        .secret("TG_BOT_TOKEN")
-        .map(|v| v.to_string().trim().to_string())
-        .ok()
-        .filter(|v| !v.is_empty());
-    let chat = env
-        .secret("TG_CHAT_ID")
-        .map(|v| v.to_string())
-        .or_else(|_| env.var("TG_CHAT_ID").map(|v| v.to_string()))
-        .map(|v| v.trim().to_string())
-        .ok()
-        .filter(|v| !v.is_empty());
-    let (Some(token), Some(chat)) = (token, chat) else {
-        console_log!("moderator alert skipped: telegram not configured");
-        return;
-    };
-    let payload = json!({ "chat_id": chat, "text": ALERT_TEXT, "disable_web_page_preview": true });
-    let sent = async {
-        let h = Headers::new();
-        h.set("Content-Type", "application/json")?;
-        let mut init = RequestInit::new();
-        init.with_method(Method::Post)
-            .with_headers(h)
-            .with_body(Some(s(&payload.to_string())));
-        let r = Request::new_with_init(
-            &format!("https://api.telegram.org/bot{token}/sendMessage"),
-            &init,
-        )?;
-        Fetch::Request(r).send().await
-    }
-    .await;
-    match sent {
-        Ok(r) if r.status_code() < 300 => {}
-        Ok(r) => console_log!("moderator alert failed: status {}", r.status_code()),
-        Err(_) => console_log!("moderator alert failed: request error"),
-    }
 }
 
 const TLN_STATS_URL: &str = "https://api.taaruflalunikah.id/rest/v1/rpc/get_landing_stats_v2";
@@ -789,12 +773,10 @@ struct Cnt {
 
 async fn niat_add(
     req: &mut Request,
-    env: &Env,
-    ctx: &Context,
     db: &D1Database,
     u: &UserRow,
 ) -> Api {
-    let res = niat_add_inner(req, env, ctx, db, u).await;
+    let res = niat_add_inner(req, db, u).await;
     // Timing mask: every success path takes a random 150 to 450 ms so latency never hints at a match.
     if res.is_ok() {
         let mut b = [0u8; 4];
@@ -806,8 +788,6 @@ async fn niat_add(
 
 async fn niat_add_inner(
     req: &mut Request,
-    env: &Env,
-    ctx: &Context,
     db: &D1Database,
     u: &UserRow,
 ) -> Api {
@@ -917,10 +897,6 @@ async fn niat_add_inner(
             ])
             .await?;
             // No-leak: the response is identical whether or not a match happened.
-            if room_demo == 0.0 {
-                let env = env.clone();
-                ctx.wait_until(async move { notify_moderators(&env).await });
-            }
         }
     }
     json_resp(200, json!({ "niat": niat.to_json() }))
