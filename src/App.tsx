@@ -985,6 +985,7 @@ function Home({
             <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={40} placeholder={t.notePlaceholder} />
             <span className="field-hint">{t.noteHint}</span>
           </label>
+          <p className="muted small">{t.oneNameNote}</p>
           {err && <p className="error">{err}</p>}
           {saved && <p className="ok-note">{t.savedNote}</p>}
           <button type="submit" className="btn btn-primary" disabled={busy || !phone.trim()}>

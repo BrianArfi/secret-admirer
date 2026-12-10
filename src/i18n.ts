@@ -71,6 +71,10 @@ export const STRINGS = {
         a: 'Hanya jumlahnya. Siapa orangnya tidak pernah ditampilkan. Kalau kamu juga menyimpan nomor orang itu, ruang taaruf dibuka.',
       },
       {
+        q: 'Kalau aku cuma menyimpan satu nomor, apa aku bisa tahu itu dia?',
+        a: 'Kamu bisa menebaknya, begitu juga dia kalau cuma menyimpan satu nomor. Kami tetap tidak menyebut nama. Adabnya dijaga di dalam ruang: selalu ada moderator, tidak pernah cuma kalian berdua. Kalau sudah bisa menebak, jangan hubungi dia di luar ruang.',
+      },
+      {
         q: 'Kenapa cuma 3 nama?',
         a: 'Supaya niatnya serius, bukan coba-coba. Kamu bisa mengganti nama kapan saja.',
       },
@@ -144,6 +148,8 @@ export const STRINGS = {
     noteHint: 'Cuma kamu yang bisa melihat ini.',
     notePlaceholder: 'misalnya: teman SMA',
     saveSecretly: 'Simpan diam-diam',
+    oneNameNote:
+      'Kalau cuma satu nomor yang kamu simpan lalu ruang taaruf dibuka, kamu bisa menebak orangnya. Karena itu obrolannya tetap di ruang yang didampingi moderator.',
     savedNote: 'Tersimpan. Dia tidak diberi tahu. Kalau dia juga menyimpan nomormu, ruang taaruf disiapkan.',
     shareInvite: 'Titip undangan anonim',
     remove: 'Hapus',
@@ -317,6 +323,10 @@ export const STRINGS = {
         a: 'Only how many. Who they are is never shown. If you saved that person’s number too, a taaruf room opens.',
       },
       {
+        q: 'If I save only one number, can I tell it’s them?',
+        a: 'You can guess, and so can they if they saved only one. We still never say the name. The adab is kept inside the room: a moderator is always there, never just the two of you. If you have guessed, please don’t contact them outside the room.',
+      },
+      {
         q: 'Why only 3 names?',
         a: 'To keep the intention serious. You can change a name at any time.',
       },
@@ -386,6 +396,8 @@ export const STRINGS = {
     noteHint: 'Only you can see this.',
     notePlaceholder: 'e.g. friend from high school',
     saveSecretly: 'Save secretly',
+    oneNameNote:
+      'If you save only one number and a taaruf room opens, you can guess who it is. That is why the talking stays in a room with a moderator.',
     savedNote: 'Saved. They are not told. If they save your number too, a taaruf room will be prepared.',
     shareInvite: 'Pass on an anonymous invite',
     remove: 'Remove',
