@@ -52,8 +52,10 @@ The buildathon opened. Nothing was committed on day 1, so the history of this re
 
 **The first real sign-in failed, and it was mine.** Until today every sign-in had been a test. The first real one, from my own WhatsApp number, never arrived. The courier that reads codes sent to the official number ignores messages from our own numbers, a guard that stops two of our numbers from replying to each other forever, and my personal number is one of them. So I could not sign in to my own app. The fix lets through only a message that is exactly one Secret Admirer code, and the courier still never replies to our own numbers. The second attempt went through end to end, and my account is now the first moderator.
 
+**Demo video and submission.** Recorded the demo again on the real domain, 2 minutes 4 seconds, and put it on YouTube as an unlisted video for the judges. Then submitted the build in the portal, Thursday evening Jakarta time. The portal keeps a submission editable until the deadline, so fixes can still go in.
+
 **What I learned.**
 
 - A test account proves the code works, not that a real person can get in. The first real sign-in found a gap in a part of the system this repository does not even contain.
 
-**Next.** Record the demo video on the real domain (4 minutes at most), then submit.
+**Next.** Turn on the alert that tells the moderator when a new taaruf room opens, and watch the first real sign-ins.
