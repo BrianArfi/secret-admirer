@@ -1083,7 +1083,7 @@ function StaffConsole({
             </ul>
             {r.staff.length > 0 && (
               <p className="muted small">
-                {r.staff.map((s) => `${s.role === 'moderator' ? t.moderator : t.pembimbing}: ${s.name ?? '-'}`).join(' · ')}
+                {r.staff.map((s) => `${t.moderator}: ${s.name ?? '-'}`).join(' · ')}
               </p>
             )}
             <div className="niat-actions">
@@ -1091,9 +1091,6 @@ function StaffConsole({
                 <>
                   <button type="button" className="link-btn" onClick={() => join(r.id, 'moderator')}>
                     {t.joinAs(t.moderator)}
-                  </button>
-                  <button type="button" className="link-btn" onClick={() => join(r.id, 'pembimbing')}>
-                    {t.joinAs(t.pembimbing)}
                   </button>
                 </>
               ) : (
@@ -1159,9 +1156,6 @@ function RoomView({ t, me, id }: { t: Strings; me: Me | null; id: string }) {
           <div className="stack">
             <button type="button" className="btn btn-primary" onClick={() => api.join(id, 'moderator').then(load)}>
               {t.joinAs(t.moderator)}
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => api.join(id, 'pembimbing').then(load)}>
-              {t.joinAs(t.pembimbing)}
             </button>
           </div>
         )}
@@ -1256,9 +1250,6 @@ function RoomView({ t, me, id }: { t: Strings; me: Me | null; id: string }) {
             <div className="stack">
               <button type="button" className="btn btn-primary" onClick={() => api.join(id, 'moderator').then(load)}>
                 {t.joinAs(t.moderator)}
-              </button>
-              <button type="button" className="btn btn-ghost" onClick={() => api.join(id, 'pembimbing').then(load)}>
-                {t.joinAs(t.pembimbing)}
               </button>
             </div>
           )}
