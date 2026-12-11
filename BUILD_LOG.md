@@ -59,3 +59,17 @@ The buildathon opened. Nothing was committed on day 1, so the history of this re
 - A test account proves the code works, not that a real person can get in. The first real sign-in found a gap in a part of the system this repository does not even contain.
 
 **Next.** Turn on the alert that tells the moderator when a new taaruf room opens, and watch the first real sign-ins.
+
+## Day 5, Friday 11 December
+
+This entry starts with Thursday night, after the day 4 entry was written.
+
+**The one-name gap, answered with honesty** ([ed7188c](https://github.com/BrianArfi/secret-admirer/commit/ed7188c)). The open question from day 3: with only one saved name, a new room tells you who it is. I chose not to force people to save a second name. The app now says it plainly, under the save form and in the FAQ.
+
+**The moderator now gets a WhatsApp alert** ([ad53a1a](https://github.com/BrianArfi/secret-admirer/commit/ad53a1a)). A room stays invisible to the two people until a moderator joins, so a moderator who does not know about it leaves them waiting. I had planned a Telegram alert, then dropped it for WhatsApp, which the app already uses for sign-in. One message per room, and judge sandbox accounts never trigger it. The test message arrived; the full path from a real match to the alert has not run yet.
+
+**Moderator only** ([1daac51](https://github.com/BrianArfi/secret-admirer/commit/1daac51)). The screens promised a moderator and a mentor. There is no mentor, and I decided the room does not need one. Every screen now says moderator.
+
+**What I learned.**
+
+- A promise on the screen needs a person behind it. If nobody holds the role, take the role off the screen.
