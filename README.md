@@ -1,17 +1,21 @@
 # Secret Admirer
 
-A halal way to tell someone you already know that you would like to marry them. If it is mutual, the two of you meet in a taaruf room guided by a moderator. If it is not, nobody ever knows.
+**Save their number in secret. If they save yours, you meet.** A halal way to tell someone you already know that you would like to marry them. If it is mutual, the two of you meet in a taaruf room guided by a moderator. If it is not, they are never told.
 
-Live: https://secretadmirer.brianarfi.com (installable as an app)
-Judges: https://secretadmirer.brianarfi.com/judges
+![Animated tour of the app on a phone. The landing page says "Save their number in secret. If they save yours, you meet." The next screen lists three steps: verify your number, save up to 3 names, and a taaruf room opens if it is mutual. The last screen shows an example room where Akhwat, Moderator and Ikhwan exchange their first messages.](docs/tour.gif)
 
-Built by the team behind [Taaruf Lalu Nikah](https://taaruflalunikah.id): 252 couples married, 21,270 taaruf sessions and 60,000+ members. The landing page reads these numbers live from TLN's public stats.
+**Try it:** https://secretadmirer.brianarfi.com (installable as an app)
+**Judges:** https://secretadmirer.brianarfi.com/judges
 
-## The Ramadan moment
+## Sound familiar?
 
-Ramadan brings people back together. Iftar gatherings (bukber) reunite old classmates, colleagues and friends from the masjid, and many meet again someone they have quietly hoped for. There is no dignified, halal way to say "I am serious about you": asking directly risks rejection and embarrassment, and private chatting crosses lines many young Muslims want to keep. Then Eid brings the family question "when are you getting married?", and Syawal is wedding season.
+- You met them again at iftar, a reunion or a friend's wedding, and you have been thinking about it since.
+- You are serious, but asking directly risks rejection and an awkward friendship.
+- You could start chatting privately, and that is exactly the line you want to keep.
 
 ## How it works
+
+![Animated diagram in four steps. 1, verify: send one code from your WhatsApp, and that number is your account. 2, save up to 3 numbers of people you already know; they are not told. 3, highlighted, if both saved each other a room opens, only after a moderator joins, and you appear as Ikhwan and Akhwat. 4, agree on the adab: no contact outside the room, and the moderator reads everything. Below: not mutual means no message, no hint and no notification to the other person.](docs/how-it-works.gif)
 
 1. **Verify your WhatsApp.** You send a one-time code from your own WhatsApp. The number that sends it becomes your account, so nobody can pretend to be someone else.
 2. **Save up to 3 numbers, secretly.** People you already know and hope to marry. Nobody is told.
@@ -24,6 +28,12 @@ If it is not mutual, nothing happens to the other person: no message, no hint, n
 **WhatsApp Status card.** One tap makes an image for your Status: "Has someone quietly saved your number?" It names nobody, so posting it tells no one who it is for, and everyone who sees it can check their own number.
 
 **Anonymous invites.** You can share a link that says only "someone has a good intention towards you". It never says who. To stay anonymous, pass it on through someone you both trust, the way taaruf has always worked.
+
+**If you save only one number,** you can guess who it is when a room opens. The app says so under the save form. Save two or three names and it stays ambiguous.
+
+## The Ramadan moment
+
+Ramadan brings people back together. Iftar gatherings (bukber) reunite old classmates, colleagues and friends from the masjid, and many meet again someone they have quietly hoped for. There is no dignified, halal way to say "I am serious about you": asking directly risks rejection and embarrassment, and private chatting crosses lines many young Muslims want to keep. Then Eid brings the family question "when are you getting married?", and Syawal is wedding season.
 
 ## Why this is different from a matchmaking app
 
@@ -41,6 +51,10 @@ Matchmaking apps (including our own Taaruf Lalu Nikah) introduce strangers throu
 ## Try it (judges)
 
 The public app has no demo accounts: signing in needs a real WhatsApp number. For judges there is a sandbox at `/judges` (not linked from the landing page). Tap **Start the sandbox**. It creates three fresh test accounts: Ahmad, Aisyah and a Moderator, with a switcher at the top and a guide on screen. Save Aisyah's number as Ahmad, switch to Aisyah and save Ahmad's number (notice that nothing reveals the match), then switch to Moderator, open the room from the moderator console, and switch back to Ahmad or Aisyah to agree on the adab and talk.
+
+## Who built it
+
+The team behind [Taaruf Lalu Nikah](https://taaruflalunikah.id), a taaruf platform since 2017. Its numbers (couples married, taaruf sessions, members) are shown live on the [landing page](https://secretadmirer.brianarfi.com).
 
 ## Built with
 

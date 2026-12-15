@@ -1,0 +1,53 @@
+{
+  "theme": {
+    "paper": "#F7F0E6",
+    "field": "#2C2443",
+    "ink": "#0D0A17",
+    "signal": "#E8C26A",
+    "warn": "#B5651D"
+  },
+  "scenes": [
+    {
+      "name": "how-it-works",
+      "template": "how-it-works",
+      "gif": "docs/how-it-works.gif",
+      "seconds": 12,
+      "alt": "Animated diagram in four steps. 1, verify: send one code from your WhatsApp, and that number is your account. 2, save up to 3 numbers of people you already know; they are not told. 3, highlighted, if both saved each other a room opens, only after a moderator joins, and you appear as Ikhwan and Akhwat. 4, agree on the adab: no contact outside the room, and the moderator reads everything. Below: not mutual means no message, no hint and no notification to the other person.",
+      "data": {
+        "title": "How it works",
+        "steps": [
+          {
+            "title": "Verify",
+            "items": [
+              "Send one code from your WhatsApp",
+              "That number is your account"
+            ]
+          },
+          {
+            "title": "Save up to 3 numbers",
+            "items": [
+              "People you already know",
+              "They are not told"
+            ]
+          },
+          {
+            "title": "Both saved? A room opens",
+            "highlight": true,
+            "items": [
+              "Only after a moderator joins",
+              "You are Ikhwan and Akhwat"
+            ]
+          },
+          {
+            "title": "Agree on the adab",
+            "items": [
+              "No contact outside the room",
+              "The moderator reads everything"
+            ]
+          }
+        ],
+        "loop": "Not mutual? No message, no hint, no notification to the other person."
+      }
+    }
+  ]
+}
